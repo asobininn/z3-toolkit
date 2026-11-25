@@ -6,7 +6,6 @@ keywords = ["z3", "smt", "dsl", "constraints"]
 categories = ["science", "mathematics"]
 version.workspace = true
 edition.workspace = true
-authors.workspace = true
 repository.workspace = true
 license.workspace = true
 

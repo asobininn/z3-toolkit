@@ -1,0 +1,10 @@
+name = "Design"
+version = "0.1.0"
+defaultTargets = ["design"]
+
+[[lean_lib]]
+name = "Design"
+
+[[lean_exe]]
+name = "design"
+root = "Main"
