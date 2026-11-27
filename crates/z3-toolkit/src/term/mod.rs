@@ -1,0 +1,146 @@
+mod num;
+mod prop;
+mod registry;
+
+use std::{
+    fmt::{Debug, Display, Formatter},
+    marker::PhantomData,
+    rc::Rc,
+};
+
+use z3::ast::{Ast, Bool};
+
+pub use crate::term::prop::Prop;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum TermError {
+    Undetermined(String),
+    Overflow(String),
+}
+
+impl Display for TermError {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        Display::fmt(&self, f)
+    }
+}
+
+impl std::error::Error for TermError {}
+
+pub trait Sort: Clone + Debug + 'static {
+    type Ast: Ast + Clone + Debug + Display;
+
+    fn new_const(name: &str) -> Self::Ast;
+    fn lit(&self) -> Self::Ast;
+    fn decode(ast: &Self::Ast) -> Result<Self, TermError>;
+
+    fn intrinsic(_x: &Self::Ast) -> Option<Bool> {
+        None
+    }
+
+    fn contains_elems(x: &Term<Self>, elems: &[Self]) -> Prop {
+        Prop::any(elems.iter().map(|e| x.eq(Term::lit(e.clone()))))
+    }
+
+    fn cases(x: &Term<Self>) -> Vec<Self> {
+        registry::key_of(x.ast())
+            .and_then(|key| registry::elems::<Self>(&key))
+            .unwrap_or_else(|| {
+                panic!(
+                    "`{x}` is not a variable created from a domain containing a list of elements"
+                )
+            })
+    }
+}
+
+pub trait Ordered: Sort {
+    fn lt(lhs: &Self::Ast, rhs: &Self::Ast) -> Bool;
+    fn le(lhs: &Self::Ast, rhs: &Self::Ast) -> Bool;
+}
+
+pub struct Term<T: Sort> {
+    ast: Rc<T::Ast>,
+    _sort: PhantomData<T>,
+}
+
+impl<T: Sort> Clone for Term<T> {
+    fn clone(&self) -> Self {
+        Self {
+            ast: Rc::clone(&self.ast),
+            _sort: PhantomData,
+        }
+    }
+}
+
+impl<T: Sort> Debug for Term<T> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        Display::fmt(&*self.ast, f)
+    }
+}
+
+impl<T: Sort> Display for Term<T> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        Display::fmt(&*self.ast, f)
+    }
+}
+
+impl<T: Sort> Term<T> {
+    pub fn from_ast(ast: T::Ast) -> Self {
+        Self {
+            ast: Rc::new(ast),
+            _sort: PhantomData,
+        }
+    }
+
+    pub fn ast(&self) -> &T::Ast {
+        &self.ast
+    }
+
+    pub fn lit(value: T) -> Self {
+        Term::from_ast(value.lit())
+    }
+
+    pub fn eq(&self, rhs: impl IntoTerm<T>) -> Prop {
+        let rhs = rhs.into_term();
+        Prop::from_ast(Ast::eq(&*self.ast, (*rhs.ast).clone()))
+    }
+
+    pub fn ne(&self, rhs: impl IntoTerm<T>) -> Prop {
+        !self.eq(rhs)
+    }
+}
+
+impl<T: Ordered> Term<T> {
+    pub fn lt(&self, rhs: impl IntoTerm<T>) -> Prop {
+        Prop::from_ast(T::lt(&self.ast, &rhs.into_term().ast))
+    }
+    pub fn le(&self, rhs: impl IntoTerm<T>) -> Prop {
+        Prop::from_ast(T::le(&self.ast, &rhs.into_term().ast))
+    }
+    pub fn gt(&self, rhs: impl IntoTerm<T>) -> Prop {
+        Prop::from_ast(T::lt(&rhs.into_term().ast, &self.ast))
+    }
+    pub fn ge(&self, rhs: impl IntoTerm<T>) -> Prop {
+        Prop::from_ast(T::le(&rhs.into_term().ast, &self.ast))
+    }
+}
+
+impl<T: Sort> From<T> for Term<T> {
+    fn from(value: T) -> Self {
+        Term::lit(value)
+    }
+}
+
+pub trait IntoTerm<T: Sort> {
+    fn into_term(self) -> Term<T>;
+}
+impl<T: Sort> IntoTerm<T> for Term<T> {
+    fn into_term(self) -> Term<T> {
+        self
+    }
+}
+impl<T: Sort> IntoTerm<T> for &Term<T> {
+    fn into_term(self) -> Term<T> {
+        self.clone()
+    }
+}
