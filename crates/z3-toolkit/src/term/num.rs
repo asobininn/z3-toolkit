@@ -228,3 +228,17 @@ impl Term<i64> {
         Term::from_ast(self.ast.div(&*rhs.into_term().ast))
     }
 }
+
+impl Term<Q> {
+    pub fn floor(&self) -> Term<i64> {
+        Term::from_ast(self.ast().to_int())
+    }
+
+    pub fn ceil(&self) -> Term<i64> {
+        -(-self.clone()).floor()
+    }
+
+    pub fn is_int(&self) -> Prop {
+        Prop::from_ast(self.ast().is_int())
+    }
+}

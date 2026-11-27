@@ -1,7 +1,7 @@
 mod num;
 mod ops;
 mod prop;
-mod registry;
+pub mod registry;
 
 use std::{
     fmt::{Debug, Display, Formatter},
