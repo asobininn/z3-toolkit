@@ -1,4 +1,5 @@
 mod num;
+mod ops;
 mod prop;
 mod registry;
 
@@ -10,13 +11,18 @@ use std::{
 
 use z3::ast::{Ast, Bool};
 
-pub use crate::term::prop::Prop;
+pub use crate::term::{
+    num::{Arith, Q},
+    ops::{Join, Operand, ToQ},
+    prop::Prop,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum TermError {
     Undetermined(String),
     Overflow(String),
+    Irrational(String),
 }
 
 impl Display for TermError {
@@ -98,6 +104,13 @@ impl<T: Sort> Term<T> {
 
     pub fn lit(value: T) -> Self {
         Term::from_ast(value.lit())
+    }
+
+    pub fn unbounded(name: &str) -> Self {
+        let ast = T::new_const(name);
+        let membership = T::intrinsic(&ast).unwrap_or_else(|| Bool::from_bool(true));
+        registry::declare::<T>(&ast, membership, None);
+        Term::from_ast(ast)
     }
 
     pub fn eq(&self, rhs: impl IntoTerm<T>) -> Prop {

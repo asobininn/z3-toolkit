@@ -1,6 +1,58 @@
-use z3::ast::{Bool, Int};
+use std::fmt::{Debug, Display};
+
+use num_rational::Ratio;
+use z3::ast::{Bool, Int, Real};
 
 use crate::term::{IntoTerm, Ordered, Sort, Term, TermError, prop::Prop};
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Q(pub Ratio<i64>);
+
+impl Q {
+    pub fn new(num: i64, den: i64) -> Self {
+        Self(Ratio::new(num, den))
+    }
+
+    pub fn number(&self) -> i64 {
+        *self.0.numer()
+    }
+
+    pub fn denom(&self) -> i64 {
+        *self.0.denom()
+    }
+}
+
+impl From<i64> for Q {
+    fn from(value: i64) -> Self {
+        Self(Ratio::from_integer(value))
+    }
+}
+
+impl From<Ratio<i64>> for Q {
+    fn from(value: Ratio<i64>) -> Self {
+        Self(value)
+    }
+}
+
+impl Debug for Q {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        Display::fmt(&self.0, f)
+    }
+}
+
+impl Display for Q {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        Display::fmt(&self.0, f)
+    }
+}
+
+pub trait Arith: Ordered {
+    fn from_i64(value: i64) -> Self::Ast;
+    fn add(lhs: &Self::Ast, rhs: &Self::Ast) -> Self::Ast;
+    fn sub(lhs: &Self::Ast, rhs: &Self::Ast) -> Self::Ast;
+    fn mul(lhs: &Self::Ast, rhs: &Self::Ast) -> Self::Ast;
+    fn neg(x: &Self::Ast) -> Self::Ast;
+}
 
 impl Sort for bool {
     type Ast = Bool;
@@ -51,6 +103,72 @@ impl Ordered for i64 {
     }
 }
 
+impl Arith for i64 {
+    fn from_i64(value: i64) -> Self::Ast {
+        Int::from_i64(value)
+    }
+    fn add(lhs: &Self::Ast, rhs: &Self::Ast) -> Self::Ast {
+        Int::add(&[lhs, rhs])
+    }
+    fn sub(lhs: &Self::Ast, rhs: &Self::Ast) -> Self::Ast {
+        Int::sub(&[lhs, rhs])
+    }
+    fn mul(lhs: &Self::Ast, rhs: &Self::Ast) -> Self::Ast {
+        Int::mul(&[lhs, rhs])
+    }
+    fn neg(x: &Self::Ast) -> Self::Ast {
+        x.unary_minus()
+    }
+}
+
+impl Sort for Q {
+    type Ast = Real;
+
+    fn new_const(name: &str) -> Self::Ast {
+        Real::new_const(name)
+    }
+    fn lit(&self) -> Self::Ast {
+        real(self.number(), self.denom())
+    }
+    fn decode(ast: &Self::Ast) -> Result<Self, TermError> {
+        let (num, den) = ast
+            .as_rational()
+            .ok_or_else(|| TermError::Irrational(ast.to_string()))?;
+        Ok(Q::new(num, den))
+    }
+}
+
+impl Ordered for Q {
+    fn lt(lhs: &Self::Ast, rhs: &Self::Ast) -> Bool {
+        lhs.lt(rhs)
+    }
+    fn le(lhs: &Self::Ast, rhs: &Self::Ast) -> Bool {
+        lhs.le(rhs)
+    }
+}
+
+impl Arith for Q {
+    fn from_i64(value: i64) -> Self::Ast {
+        real(value, 1)
+    }
+    fn add(lhs: &Self::Ast, rhs: &Self::Ast) -> Self::Ast {
+        Real::add(&[lhs, rhs])
+    }
+    fn sub(lhs: &Self::Ast, rhs: &Self::Ast) -> Self::Ast {
+        Real::sub(&[lhs, rhs])
+    }
+    fn mul(lhs: &Self::Ast, rhs: &Self::Ast) -> Self::Ast {
+        Real::mul(&[lhs, rhs])
+    }
+    fn neg(x: &Self::Ast) -> Self::Ast {
+        x.unary_minus()
+    }
+}
+
+fn real(num: i64, den: i64) -> Real {
+    Real::from_rational(num, den)
+}
+
 fn interval(elems: &[i64]) -> Option<(i64, i64)> {
     let mut sorted = elems.to_vec();
     sorted.sort_unstable();
@@ -68,5 +186,45 @@ impl IntoTerm<bool> for bool {
 impl IntoTerm<i64> for i64 {
     fn into_term(self) -> Term<i64> {
         Term::lit(self)
+    }
+}
+
+impl IntoTerm<Q> for Q {
+    fn into_term(self) -> Term<Q> {
+        Term::lit(self)
+    }
+}
+
+impl IntoTerm<Q> for i64 {
+    fn into_term(self) -> Term<Q> {
+        Term::lit(Q::from(self))
+    }
+}
+
+impl IntoTerm<Q> for Term<i64> {
+    fn into_term(self) -> Term<Q> {
+        self.to_q()
+    }
+}
+
+impl IntoTerm<Q> for &Term<i64> {
+    fn into_term(self) -> Term<Q> {
+        self.to_q()
+    }
+}
+
+impl From<i64> for Term<Q> {
+    fn from(value: i64) -> Self {
+        Term::lit(Q::from(value))
+    }
+}
+
+impl Term<i64> {
+    pub fn to_q(&self) -> Term<Q> {
+        Term::from_ast(self.ast().to_real())
+    }
+
+    pub fn div_euclid(&self, rhs: impl IntoTerm<i64>) -> Term<i64> {
+        Term::from_ast(self.ast.div(&*rhs.into_term().ast))
     }
 }
