@@ -4,9 +4,9 @@ mod model;
 
 use std::collections::HashSet;
 
-pub use check::{Check, valid};
+pub use check::{Check, equiv, valid};
 pub use failure::Failure;
-pub use model::Model;
+pub use model::{Model, differs};
 use z3::ast::{Bool, Dynamic};
 
 use crate::{Prop, Term, term::registry};

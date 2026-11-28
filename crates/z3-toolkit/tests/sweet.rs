@@ -6,11 +6,11 @@ fn check<T: Sort + Copy>(values: &[T], rows: &[Row<T>]) {
     let (x, y) = (Term::<T>::unbounded("x"), Term::<T>::unbounded("y"));
     for (name, goal) in rows {
         let mut cases = Vec::new();
-        // ∀ x y. ∧_{(a,b)} (x = a ∧ y = b → g(x, y, a, b))
-        for &a in values {
-            for &b in values {
-                if let Some(g) = goal(&x, &y, a, b) {
-                    cases.push((x.eq(Term::lit(a)) & y.eq(Term::lit(b))).implies(g));
+        // ∀ x y. ∧_{(p,q)} (x = p ∧ y = q → g(x, y, p, q))
+        for &p in values {
+            for &q in values {
+                if let Some(g) = goal(&x, &y, p, q) {
+                    cases.push((x.eq(Term::lit(p)) & y.eq(Term::lit(q))).implies(g));
                 }
             }
         }
@@ -21,7 +21,7 @@ fn check<T: Sort + Copy>(values: &[T], rows: &[Row<T>]) {
     }
 }
 
-fn p(t: &Term<bool>) -> Prop {
+fn prop(t: &Term<bool>) -> Prop {
     Prop::from(t.clone())
 }
 
@@ -30,13 +30,13 @@ fn logic() {
     check(
         &[false, true],
         &[
-            ("Term &", |x, y, a, b| {
-                Some((x.clone() & y.clone()).eq(a && b))
+            ("Term &", |x, y, p, q| {
+                Some((x.clone() & y.clone()).eq(p && q))
             }),
-            ("Term !", |x, _, a, _| Some((!x.clone()).eq(!a))),
-            ("Prop |", |x, y, a, b| Some((p(x) | p(y)).iff(a || b))),
-            ("Prop implies", |x, y, a, b| {
-                Some(p(x).implies(p(y)).iff(!a || b))
+            ("Term !", |x, _, p, _| Some((!x.clone()).eq(!p))),
+            ("Prop |", |x, y, p, q| Some((prop(x) | prop(y)).iff(p || q))),
+            ("Prop implies", |x, y, p, q| {
+                Some(prop(x).implies(prop(y)).iff(!p || q))
             }),
         ],
     );
@@ -47,25 +47,70 @@ fn arith() {
     check(
         &[-2, -1, 0, 1, 2],
         &[
-            ("+", |x, y, a, b| Some((x.clone() + y.clone()).eq(a + b))),
-            ("*", |x, y, a, b| Some((x.clone() * y.clone()).eq(a * b))),
-            ("%", |x, y, a, b| {
-                (b != 0).then(|| (x.clone() % y.clone()).eq(a.rem_euclid(b) * b.signum()))
+            ("+", |x, y, p, q| Some((x.clone() + y.clone()).eq(p + q))),
+            ("*", |x, y, p, q| Some((x.clone() * y.clone()).eq(p * q))),
+            ("%", |x, y, p, q| {
+                (q != 0).then(|| (x.clone() % y.clone()).eq(p.rem_euclid(q) * q.signum()))
             }),
-            ("/", |x, y, a, b| {
-                (b != 0).then(|| (x.clone() / y.clone()).eq(Q::new(a, b)))
+            ("/", |x, y, p, q| {
+                (q != 0).then(|| (x.clone() / y.clone()).eq(Q::new(p, q)))
             }),
         ],
     );
     check(
         &[Q::new(-3, 2), Q::from(0), Q::new(1, 3)],
         &[
-            ("Q +", |x, y, a, b| {
-                Some((x.clone() + y.clone()).eq(Q(a.0 + b.0)))
+            ("Q +", |x, y, p, q| {
+                Some((x.clone() + y.clone()).eq(Q(p.0 + q.0)))
             }),
-            ("Q floor", |x, _, a, _| {
-                Some(x.floor().eq(a.0.floor().to_integer()))
+            ("Q floor", |x, _, p, _| {
+                Some(x.floor().eq(p.0.floor().to_integer()))
             }),
         ],
     );
+}
+
+#[test]
+fn symbolic() {
+    let (x, y) = (Term::<i64>::unbounded("x"), Term::<i64>::unbounded("y"));
+    let flag = Term::<bool>::unbounded("c");
+    let c = prop(&flag);
+    let swap = c.ite((x.clone(), y.clone()), (y.clone(), x.clone()));
+    let rows: Vec<(&str, Check, bool)> = vec![
+        (
+            "s = (ite(c, x, y), ite(c, x, y))",
+            equiv(
+                &swap,
+                &(c.ite(x.clone(), y.clone()), c.ite(y.clone(), x.clone())),
+            ),
+            true,
+        ),
+        (
+            "by_cases(c, [x, y] | [y, x]) = ite(c, [x, y], [y, x])",
+            equiv(
+                &flag.by_cases(|v| {
+                    if v {
+                        [x.clone(), y.clone()]
+                    } else {
+                        [y.clone(), x.clone()]
+                    }
+                }),
+                &(c.ite([x.clone(), y.clone()], [y.clone(), x.clone()])),
+            ),
+            true,
+        ),
+        (
+            "s.0 + s.1 = x + y",
+            equiv(&(swap.0.clone() + swap.1.clone()), &(x.clone() + y.clone())),
+            true,
+        ),
+        ("s = (x, y)", equiv(&swap, &(x.clone(), y.clone())), false),
+        ("[x + y, x ⋅ y] = [y + x, y ⋅ x]", equiv(
+            &vec![x.clone() + y.clone(), x.clone() * y.clone()],
+            &vec![y.clone() + x.clone(), y.clone() * x.clone()],
+        ), true),
+    ];
+    for (name, check, expected) in rows {
+        assert_eq!(check.holds(), expected, "{name}");
+    }
 }

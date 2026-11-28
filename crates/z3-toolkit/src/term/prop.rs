@@ -5,7 +5,7 @@ use std::{
 
 use z3::ast::Bool;
 
-use crate::term::Term;
+use crate::term::{IntoSym, Symbolic, Term};
 
 #[derive(Clone)]
 pub struct Prop {
@@ -57,6 +57,14 @@ impl Prop {
 
     pub fn iff(&self, rhs: impl Into<Self>) -> Self {
         Self::from_ast(self.ast.iff(&*rhs.into().ast))
+    }
+
+    pub fn ite<S: Symbolic>(
+        &self,
+        on_true: impl IntoSym<Out = S>,
+        on_false: impl IntoSym<Out = S>,
+    ) -> S {
+        S::ite(&self.ast, &on_true.into_sym(), &on_false.into_sym())
     }
 }
 

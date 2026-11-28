@@ -2,6 +2,7 @@ mod num;
 mod ops;
 mod prop;
 pub(crate) mod registry;
+mod sym;
 
 use std::{
     fmt::{Debug, Display, Formatter},
@@ -11,11 +12,10 @@ use std::{
 
 use z3::ast::{Ast, Bool, Dynamic};
 
-pub use crate::term::{
-    num::{Arith, Q},
-    ops::{Join, Operand},
-    prop::Prop,
-};
+pub use num::{Arith, Q};
+pub use ops::{Join, Operand};
+pub use prop::Prop;
+pub use sym::{IntoSym, Symbolic};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -23,11 +23,18 @@ pub enum TermError {
     Undetermined(String),
     Overflow(String),
     Irrational(String),
+    OutOfDomain(String),
 }
 
 impl Display for TermError {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        Display::fmt(&self, f)
+        use TermError::*;
+        match self {
+            Undetermined(err) => write!(f, "The value hasn't been set yet: {err}"),
+            Overflow(err) => write!(f, "Doesn't fit within i64: {err}"),
+            Irrational(err) => write!(f, "Can't be expressed as a rational number: {err}"),
+            OutOfDomain(err) => write!(f, "Out of Domain: {err}"),
+        }
     }
 }
 
@@ -121,6 +128,17 @@ impl<T: Sort> Term<T> {
     pub fn ne(&self, rhs: impl IntoTerm<T>) -> Prop {
         !self.eq(rhs)
     }
+
+    pub fn by_cases<R: IntoSym>(&self, f: impl Fn(T) -> R) -> R::Out {
+        let mut cases = T::cases(self);
+        let last = cases
+            .pop()
+            .expect("The domain of the case analysis is empty");
+        cases.into_iter().rev().fold(f(last).into_sym(), |acc, v| {
+            let cond = self.eq(Term::lit(v.clone()));
+            R::Out::ite(cond.ast(), &f(v).into_sym(), &acc)
+        })
+    }
 }
 
 impl<T: Ordered> Term<T> {
@@ -135,6 +153,16 @@ impl<T: Ordered> Term<T> {
     }
     pub fn ge(&self, rhs: impl IntoTerm<T>) -> Prop {
         Prop::from_ast(T::le(&rhs.into_term().ast, &self.ast))
+    }
+    // min(x, y) = ite(x ≤ y, x, y)
+    pub fn min(&self, rhs: impl IntoTerm<T>) -> Self {
+        let rhs = rhs.into_term();
+        self.le(rhs.clone()).ite(self.clone(), rhs)
+    }
+    // max(x, y) = ite(x ≥ y, x, y)
+    pub fn max(&self, rhs: impl IntoTerm<T>) -> Self {
+        let rhs = rhs.into_term();
+        self.ge(rhs.clone()).ite(self.clone(), rhs)
     }
 }
 
