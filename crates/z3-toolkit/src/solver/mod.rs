@@ -9,7 +9,7 @@ pub use failure::Failure;
 pub use model::{Model, differs};
 use z3::ast::{Bool, Dynamic};
 
-use crate::{Prop, Term, term::registry};
+use crate::{Prop, Symbolic, Term, term::registry};
 
 pub trait Assertion {
     fn assert_into(self, solver: &mut Solver);
@@ -101,5 +101,81 @@ impl Solver {
                 self.inner.get_reason_unknown().unwrap_or_default(),
             )),
         }
+    }
+
+    pub fn solve_all(self) -> SolveAll {
+        SolveAll {
+            solver: self,
+            over: None,
+            done: false,
+        }
+    }
+
+    pub fn to_smt2(&self) -> String {
+        self.inner.to_smt2()
+    }
+}
+
+pub struct SolveAll {
+    solver: Solver,
+    over: Option<Vec<Dynamic>>,
+    done: bool,
+}
+
+impl SolveAll {
+    pub fn over<S: Symbolic>(mut self, value: &S) -> SolveAll {
+        let mut atoms = Vec::new();
+        value.atoms(&mut atoms);
+        self.over = Some(atoms);
+        self
+    }
+}
+
+impl Iterator for SolveAll {
+    type Item = Result<Model, Failure>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.done {
+            return None;
+        }
+        match self.solver.solve() {
+            Ok(model) => {
+                let atoms = match &self.over {
+                    Some(atoms) => atoms.clone(),
+                    None => self.solver.vars.iter().cloned().collect(),
+                };
+                let block = differs(&model, &DynAtoms(atoms));
+                self.solver.inner.assert(block.ast());
+                Some(Ok(model))
+            }
+            Err(Failure::Unsat) => {
+                self.done = true;
+                None
+            }
+            Err(err) => {
+                self.done = true;
+                Some(Err(err))
+            }
+        }
+    }
+}
+
+#[derive(Clone)]
+struct DynAtoms(Vec<Dynamic>);
+
+impl Symbolic for DynAtoms {
+    type Value = ();
+
+    fn ite(_: &Bool, on_true: &Self, _: &Self) -> Self {
+        on_true.clone()
+    }
+    fn sym_eq(&self, _: &Self) -> Prop {
+        unreachable!()
+    }
+    fn read(&self, _: &z3::Model) -> Result<Self::Value, crate::TermError> {
+        Ok(())
+    }
+    fn atoms(&self, out: &mut Vec<Dynamic>) {
+        out.extend(self.0.iter().cloned());
     }
 }

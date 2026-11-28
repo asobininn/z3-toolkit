@@ -105,12 +105,50 @@ fn symbolic() {
             true,
         ),
         ("s = (x, y)", equiv(&swap, &(x.clone(), y.clone())), false),
-        ("[x + y, x ⋅ y] = [y + x, y ⋅ x]", equiv(
-            &vec![x.clone() + y.clone(), x.clone() * y.clone()],
-            &vec![y.clone() + x.clone(), y.clone() * x.clone()],
-        ), true),
+        (
+            "[x + y, x ⋅ y] = [y + x, y ⋅ x]",
+            equiv(
+                &vec![x.clone() + y.clone(), x.clone() * y.clone()],
+                &vec![y.clone() + x.clone(), y.clone() * x.clone()],
+            ),
+            true,
+        ),
     ];
     for (name, check, expected) in rows {
         assert_eq!(check.holds(), expected, "{name}");
     }
+}
+
+#[test]
+fn model() {
+    // x + y = 3 ∧ x - y = 1 \=> (x, y) = (2, 1)
+    let (x, y) = (Term::<i64>::unbounded("x"), Term::<i64>::unbounded("y"));
+    let mut s = Solver::new();
+    s.add((x.clone() + y.clone()).eq(3));
+    s.add((x.clone() - y.clone()).eq(1));
+    let m = s.solve().unwrap();
+    assert_eq!(
+        m.get(&(x.clone(), y.clone(), x.gt(&y))).unwrap(),
+        (2, 1, true)
+    );
+    assert_eq!(
+        m.get(&[x.clone() * y.clone(), -x.clone()]).unwrap(),
+        [2, -2]
+    );
+    assert_eq!(
+        m.get(&vec![x.clone() / y.clone()]).unwrap(),
+        vec![Q::from(2)]
+    );
+    // (p ∨ q) ∧ (r → p): pattern
+    let [p, q, r] = ["p", "q", "r"].map(|name| prop(&Term::unbounded(name)));
+    let solver = || {
+        let mut s = Solver::new();
+        s.add((p.clone() | q.clone()) & r.implies(&p));
+        s
+    };
+    assert_eq!(solver().solve_all().count(), 5);
+    assert_eq!(
+        solver().solve_all().over(&(p.clone(), q.clone())).count(),
+        3
+    );
 }
