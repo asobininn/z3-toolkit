@@ -13,7 +13,7 @@ use z3::ast::{Ast, Bool, Dynamic};
 
 pub use crate::term::{
     num::{Arith, Q},
-    ops::{Join, Operand, ToQ},
+    ops::{Join, Operand},
     prop::Prop,
 };
 

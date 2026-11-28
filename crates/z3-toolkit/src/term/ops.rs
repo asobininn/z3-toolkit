@@ -74,21 +74,6 @@ impl Join<Q> for Q {
     }
 }
 
-pub trait ToQ: Arith {
-    fn to_q(term: Term<Self>) -> Term<Q>;
-}
-
-impl ToQ for i64 {
-    fn to_q(term: Term<Self>) -> Term<Q> {
-        term.to_q()
-    }
-}
-impl ToQ for Q {
-    fn to_q(term: Term<Self>) -> Term<Q> {
-        term
-    }
-}
-
 macro_rules! arith_op {
     ($Trait:ident, $method:ident) => {
         impl<L: Arith, R: Operand> $Trait<R> for Term<L>
@@ -131,30 +116,27 @@ arith_op!(Add, add);
 arith_op!(Sub, sub);
 arith_op!(Mul, mul);
 
-impl<L: ToQ, R: Operand> Div<R> for Term<L>
+impl<L, R: Operand> Div<R> for Term<L>
 where
-    R::Sort: ToQ,
+    L: Join<Q, Out = Q>,
+    R::Sort: Join<Q, Out = Q>,
 {
     type Output = Term<Q>;
 
     fn div(self, rhs: R) -> Self::Output {
-        let lhs = L::to_q(self);
-        let rhs = R::Sort::to_q(rhs.operand());
+        let lhs = L::lift_lhs(self);
+        let rhs = <R::Sort as Join<Q>>::lift_lhs(rhs.operand());
         Term::from_ast(lhs.ast().div(rhs.ast()))
     }
 }
-
-impl<S: ToQ> Div<Term<S>> for i64 {
+impl<S: Join<Q, Out = Q>> Div<Term<S>> for i64 {
     type Output = Term<Q>;
-
     fn div(self, rhs: Term<S>) -> Self::Output {
         Term::<i64>::lit(self) / rhs
     }
 }
-
-impl<S: ToQ> Div<Term<S>> for Q {
+impl<S: Join<Q, Out = Q>> Div<Term<S>> for Q {
     type Output = Term<Q>;
-
     fn div(self, rhs: Term<S>) -> Self::Output {
         Term::<Q>::lit(self) / rhs
     }
@@ -167,7 +149,6 @@ impl<R: Operand<Sort = i64>> Rem<R> for Term<i64> {
         Term::from_ast(self.ast().rem(rhs.operand().ast()))
     }
 }
-
 impl Rem<Term<i64>> for i64 {
     type Output = Term<i64>;
 
