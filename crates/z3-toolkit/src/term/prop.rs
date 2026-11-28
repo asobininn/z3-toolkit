@@ -5,16 +5,23 @@ use std::{
 
 use z3::ast::Bool;
 
-use crate::term::{IntoSym, Symbolic, Term};
+use crate::{
+    Label, Tag,
+    term::{IntoSym, Symbolic, Term},
+};
 
 #[derive(Clone)]
 pub struct Prop {
     ast: Rc<Bool>,
+    label: Option<Tag>,
 }
 
 impl Debug for Prop {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        Display::fmt(&*self.ast, f)
+        match &self.label {
+            Some(tag) => write!(f, "{tag:?}: {}", self.ast),
+            None => Display::fmt(&*self.ast, f),
+        }
     }
 }
 
@@ -26,11 +33,18 @@ impl Display for Prop {
 
 impl Prop {
     pub fn from_ast(ast: Bool) -> Self {
-        Self { ast: Rc::new(ast) }
+        Self {
+            ast: Rc::new(ast),
+            label: None,
+        }
     }
 
     pub fn ast(&self) -> &Bool {
         &self.ast
+    }
+
+    pub fn label_tag(&self) -> Option<&Tag> {
+        self.label.as_ref()
     }
 
     pub fn all(props: impl IntoIterator<Item = impl Into<Self>>) -> Self {
@@ -66,6 +80,17 @@ impl Prop {
     ) -> S {
         S::ite(&self.ast, &on_true.into_sym(), &on_false.into_sym())
     }
+
+    pub fn label<L: Label>(self, label: L) -> Self {
+        assert!(
+            self.label.is_none(),
+            "Only one label: {self:?} with {label:?}"
+        );
+        Self {
+            ast: self.ast,
+            label: Some(Tag::new(label)),
+        }
+    }
 }
 
 impl From<bool> for Prop {
@@ -76,7 +101,10 @@ impl From<bool> for Prop {
 
 impl From<Term<bool>> for Prop {
     fn from(value: Term<bool>) -> Self {
-        Prop { ast: value.ast }
+        Prop {
+            ast: value.ast,
+            label: None,
+        }
     }
 }
 

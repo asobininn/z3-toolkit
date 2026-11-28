@@ -1,13 +1,16 @@
 mod check;
 mod failure;
+mod label;
 mod model;
 
 use std::collections::HashSet;
 
+use z3::ast::{Bool, Dynamic};
+
 pub use check::{Check, equiv, valid};
 pub use failure::Failure;
+pub use label::{Core, Label, Tag};
 pub use model::{Model, differs};
-use z3::ast::{Bool, Dynamic};
 
 use crate::{Prop, Symbolic, Term, term::registry};
 
@@ -17,7 +20,7 @@ pub trait Assertion {
 
 impl Assertion for Prop {
     fn assert_into(self, solver: &mut Solver) {
-        solver.add_bool(self.ast().clone());
+        solver.add_bool(self.ast().clone(), self.label_tag().cloned());
     }
 }
 impl Assertion for &Prop {
@@ -27,18 +30,19 @@ impl Assertion for &Prop {
 }
 impl Assertion for Term<bool> {
     fn assert_into(self, solver: &mut Solver) {
-        solver.add_bool(self.ast().clone());
+        solver.add_bool(self.ast().clone(), None);
     }
 }
 impl Assertion for bool {
     fn assert_into(self, solver: &mut Solver) {
-        solver.add_bool(Bool::from_bool(self));
+        solver.add_bool(Bool::from_bool(self), None);
     }
 }
 
 pub struct Solver {
     inner: z3::Solver,
     vars: HashSet<Dynamic>,
+    tracked: Vec<(Bool, Tag)>,
 }
 
 impl Default for Solver {
@@ -52,6 +56,7 @@ impl Solver {
         Self {
             inner: z3::Solver::new(),
             vars: HashSet::new(),
+            tracked: Vec::new(),
         }
     }
 
@@ -59,11 +64,19 @@ impl Solver {
         assertion.assert_into(self);
     }
 
-    fn add_bool(&mut self, ast: Bool) {
+    fn add_bool(&mut self, ast: Bool, tag: Option<Tag>) {
         for range in self.background(&ast) {
             self.inner.assert(&range);
         }
-        self.inner.assert(&ast);
+        match tag {
+            Some(tag) => {
+                // 名前はラベルから作らない(同じ命題を別のソルバーに入れてもぶつからない)
+                let tracker = Bool::fresh_const("label");
+                self.inner.assert_and_track(ast, &tracker);
+                self.tracked.push((tracker, tag));
+            }
+            None => self.inner.assert(&ast),
+        }
     }
 
     fn background(&mut self, ast: &Bool) -> Vec<Bool> {
@@ -86,6 +99,17 @@ impl Solver {
         out
     }
 
+    fn core(&self) -> Core {
+        let core = self.inner.get_unsat_core();
+        let tags = self
+            .tracked
+            .iter()
+            .filter(|(tracker, _)| core.iter().any(|c| c.ast_eq(tracker)))
+            .map(|(_, tag)| tag.clone())
+            .collect();
+        Core::new(tags)
+    }
+
     pub fn solve(&mut self) -> Result<Model, Failure> {
         use z3::SatResult::*;
         match self.inner.check() {
@@ -96,7 +120,7 @@ impl Solver {
                     .ok_or_else(|| Failure::Unknown("There is no model".into()))?;
                 Ok(Model::new(model))
             }
-            Unsat => Err(Failure::Unsat),
+            Unsat => Err(Failure::Unsat(self.core())),
             Unknown => Err(Failure::Unknown(
                 self.inner.get_reason_unknown().unwrap_or_default(),
             )),
@@ -148,7 +172,7 @@ impl Iterator for SolveAll {
                 self.solver.inner.assert(block.ast());
                 Some(Ok(model))
             }
-            Err(Failure::Unsat) => {
+            Err(Failure::Unsat(_)) => {
                 self.done = true;
                 None
             }

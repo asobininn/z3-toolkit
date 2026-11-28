@@ -1,11 +1,11 @@
 use std::fmt::Display;
 
-use crate::TermError;
+use crate::{TermError, solver::Core};
 
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub enum Failure {
-    Unsat,
+    Unsat(Core),
     Unknown(String),
     Term(TermError),
 }
@@ -13,7 +13,8 @@ pub enum Failure {
 impl Display for Failure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Failure::Unsat => write!(f, "unsat"),
+            Failure::Unsat(core) if core.is_empty() => write!(f, "unsat"),
+            Failure::Unsat(core) => write!(f, "unsat: {:?}", core.tags()),
             Failure::Unknown(reason) => write!(f, "unkown: {reason}"),
             Failure::Term(err) => write!(f, "{err}"),
         }

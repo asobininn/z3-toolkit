@@ -26,7 +26,7 @@ pub fn valid(premise: &Prop, goal: &Prop) -> Check {
     solver.add(!goal.clone());
     match solver.solve() {
         Ok(model) => Check::Counterexample(model),
-        Err(Failure::Unsat) => Check::Holds,
+        Err(Failure::Unsat(_)) => Check::Holds,
         Err(err) => Check::Unknown(err.to_string()),
     }
 }
