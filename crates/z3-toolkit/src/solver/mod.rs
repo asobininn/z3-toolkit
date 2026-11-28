@@ -2,17 +2,14 @@ mod check;
 mod failure;
 mod model;
 
-use std::collections::HashMap;
+use std::collections::HashSet;
 
 pub use check::{Check, valid};
 pub use failure::Failure;
 pub use model::Model;
 use z3::ast::{Bool, Dynamic};
 
-use crate::{
-    Prop, Term,
-    term::registry::{self, VarKey},
-};
+use crate::{Prop, Term, term::registry};
 
 pub trait Assertion {
     fn assert_into(self, solver: &mut Solver);
@@ -41,7 +38,7 @@ impl Assertion for bool {
 
 pub struct Solver {
     inner: z3::Solver,
-    vars: HashMap<VarKey, Dynamic>,
+    vars: HashSet<Dynamic>,
 }
 
 impl Default for Solver {
@@ -54,7 +51,7 @@ impl Solver {
     pub fn new() -> Self {
         Self {
             inner: z3::Solver::new(),
-            vars: HashMap::new(),
+            vars: HashSet::new(),
         }
     }
 
@@ -73,12 +70,12 @@ impl Solver {
         let mut out = Vec::new();
         let mut stack = vec![ast.clone()];
         while let Some(node) = stack.pop() {
-            for (key, var) in registry::consts(&node) {
-                if self.vars.contains_key(&key) {
+            for var in registry::consts(&node) {
+                let range = registry::membership(&var);
+                if !self.vars.insert(var) {
                     continue;
                 }
-                self.vars.insert(key.clone(), var);
-                if let Some(range) = registry::membership(&key)
+                if let Some(range) = range
                     && range.as_bool() != Some(true)
                 {
                     stack.push(range.clone());

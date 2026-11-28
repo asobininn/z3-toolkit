@@ -6,12 +6,9 @@ use std::{
 };
 
 use z3::{
-    AstKind,
+    DeclKind,
     ast::{Ast, Bool, Dynamic},
 };
-
-// (name, Z3 Sort)
-pub(crate) type VarKey = (String, String);
 
 struct Entry {
     rust_type: &'static str,
@@ -20,31 +17,26 @@ struct Entry {
 }
 
 thread_local! {
-    static TABLE: RefCell<HashMap<VarKey, Entry>> = RefCell::new(HashMap::new());
+    static TABLE: RefCell<HashMap<Dynamic, Entry>> = RefCell::new(HashMap::new());
 }
 
-pub(crate) fn key_of(ast: &impl Ast) -> Option<VarKey> {
-    if ast.kind() != AstKind::App || !ast.is_const() {
-        return None;
-    }
-    let name = ast.decl().name();
-    (name != "true" && name != "false").then(|| (name, ast.get_sort().to_string()))
+pub fn is_var(ast: &impl Ast) -> bool {
+    ast.is_const() && ast.decl().kind() == DeclKind::Uninterpreted
 }
 
 pub(crate) fn declare<T: Clone + 'static>(var: &impl Ast, membership: Bool, elems: Option<Vec<T>>) {
-    let key = key_of(var).expect("Only constants can be declared.");
+    let key = Dynamic::from_ast(var);
+    let name = var.decl().name();
     TABLE.with_borrow_mut(|table| match table.get(&key) {
         Some(entry) => {
             assert!(
                 entry.rust_type == type_name::<T>(),
-                "The variable `{}` has already been declared with a different type({})",
-                key.0,
+                "The variable `{name}` has already been declared with a different type({})",
                 entry.rust_type
             );
             assert!(
                 entry.membership.ast_eq(&membership),
-                "The variable `{}` has already been declared in another scope: {} and {}",
-                key.0,
+                "The variable `{name}` has already been declared in another scope: {} and {}",
                 entry.membership,
                 membership
             );
@@ -64,18 +56,18 @@ pub(crate) fn declare<T: Clone + 'static>(var: &impl Ast, membership: Bool, elem
     });
 }
 
-pub(crate) fn membership(key: &VarKey) -> Option<Bool> {
-    TABLE.with_borrow(|table| table.get(key).map(|e| e.membership.clone()))
+pub(crate) fn membership(var: &Dynamic) -> Option<Bool> {
+    TABLE.with_borrow(|table| table.get(var).map(|e| e.membership.clone()))
 }
 
-pub(crate) fn elems<T: Clone + 'static>(key: &VarKey) -> Option<Vec<T>> {
+pub(crate) fn elems<T: Clone + 'static>(var: &Dynamic) -> Option<Vec<T>> {
     TABLE.with_borrow(|table| {
-        let any = table.get(key)?.elems.clone()?;
+        let any = table.get(var)?.elems.clone()?;
         any.downcast_ref::<Vec<T>>().cloned()
     })
 }
 
-pub(crate) fn consts(root: &impl Ast) -> Vec<(VarKey, Dynamic)> {
+pub(crate) fn consts(root: &impl Ast) -> Vec<Dynamic> {
     let mut seen = std::collections::HashSet::new();
     let mut stack = vec![Dynamic::from_ast(root)];
     let mut out = Vec::new();
@@ -83,8 +75,8 @@ pub(crate) fn consts(root: &impl Ast) -> Vec<(VarKey, Dynamic)> {
         if !seen.insert(node.clone()) {
             continue;
         }
-        if let Some(key) = key_of(&node) {
-            out.push((key, node));
+        if is_var(&node) {
+            out.push(node);
         } else if node.is_app() {
             stack.extend(node.children());
         }

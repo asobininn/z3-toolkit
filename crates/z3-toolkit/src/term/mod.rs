@@ -1,7 +1,7 @@
 mod num;
 mod ops;
 mod prop;
-pub mod registry;
+pub(crate) mod registry;
 
 use std::{
     fmt::{Debug, Display, Formatter},
@@ -9,7 +9,7 @@ use std::{
     rc::Rc,
 };
 
-use z3::ast::{Ast, Bool};
+use z3::ast::{Ast, Bool, Dynamic};
 
 pub use crate::term::{
     num::{Arith, Q},
@@ -49,14 +49,14 @@ pub trait Sort: Clone + Debug + 'static {
     }
 
     fn cases(x: &Term<Self>) -> Vec<Self> {
-        registry::key_of(x.ast())
-            .and_then(|key| registry::elems::<Self>(&key))
-            .unwrap_or_else(|| {
-                panic!(
-                    "`{x}` is not a variable created from a domain containing a list of elements"
-                )
-            })
+        registory_cases(x)
     }
+}
+
+pub(crate) fn registory_cases<T: Sort>(x: &Term<T>) -> Vec<T> {
+    registry::elems::<T>(&Dynamic::from_ast(x.ast())).unwrap_or_else(|| {
+        panic!("`{x}` is not a variable created from a domain containing a list of elements")
+    })
 }
 
 pub trait Ordered: Sort {
