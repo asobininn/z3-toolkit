@@ -1,3 +1,4 @@
+mod encode;
 mod num;
 mod ops;
 mod prop;
@@ -12,6 +13,7 @@ use std::{
 
 use z3::ast::{Ast, Bool, Dynamic};
 
+pub use encode::Encodable;
 pub use num::{Arith, Q};
 pub use ops::{Join, Operand};
 pub use prop::Prop;
@@ -45,7 +47,7 @@ pub trait Sort: Clone + Debug + 'static {
 
     fn new_const(name: &str) -> Self::Ast;
     fn lit(&self) -> Self::Ast;
-    fn decode(ast: &Self::Ast) -> Result<Self, TermError>;
+    fn read_ast(ast: &Self::Ast) -> Result<Self, TermError>;
 
     fn intrinsic(_x: &Self::Ast) -> Option<Bool> {
         None

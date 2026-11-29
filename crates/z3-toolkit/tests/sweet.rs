@@ -152,3 +152,89 @@ fn model() {
         3
     );
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum Hand {
+    Rock,
+    Scissors,
+    Paper,
+}
+impl Encodable for Hand {
+    fn encode(self) -> usize {
+        self as usize
+    }
+
+    fn decode(n: usize) -> Option<Self> {
+        [Hand::Rock, Hand::Scissors, Hand::Paper].get(n).copied()
+    }
+    fn count() -> Option<usize> {
+        Some(3)
+    }
+}
+
+fn next(h: Hand) -> Hand {
+    use Hand::*;
+    match h {
+        Rock => Scissors,
+        Scissors => Paper,
+        Paper => Rock,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+struct Port(usize);
+impl Encodable for Port {
+    fn encode(self) -> usize {
+        self.0
+    }
+
+    fn decode(n: usize) -> Option<Self> {
+        Some(Self(n))
+    }
+}
+
+#[test]
+fn encodable() {
+    check(
+        &Hand::all_values().unwrap(),
+        &[
+            ("x = y", |x, y, p, q| Some(x.eq(y).iff(p == q))),
+            ("x < y", |x, y, p, q| Some(x.lt(y).iff(p < q))),
+            ("encode(x)", |x, _, p, _| {
+                Some(x.encode().eq(p.encode() as i64))
+            }),
+            ("by_cases(x, next)", |x, _, p, _| {
+                Some(x.by_cases(next).eq(next(p)))
+            }),
+        ],
+    );
+    let h = Term::<Hand>::unbounded("h");
+    let port = Term::<Port>::unbounded("port");
+    let rows: Vec<(&str, Check, bool)> = vec![
+        (
+            "0 ≤ encode(h) < 3",
+            valid(&Prop::from(true), &(h.encode().ge(0) & h.encode().lt(3))),
+            true,
+        ),
+        (
+            "h = Rock ∨ h = Scissors ∨ h = Paper",
+            valid(
+                &Prop::from(true),
+                &Prop::any([Hand::Rock, Hand::Scissors, Hand::Paper].map(|v| h.eq(v))),
+            ),
+            true,
+        ),
+        (
+            "0 ≤ encode(port)",
+            valid(&Prop::from(true), &port.encode().ge(0)),
+            true,
+        ),
+    ];
+    for (name, check, expected) in rows {
+        assert_eq!(check.holds(), expected, "{name}");
+    }
+    // encode(port) = 5 ⟹ port = Port(5)
+    let mut s = Solver::new();
+    s.add(port.encode().eq(5));
+    assert_eq!(s.solve().unwrap().get(&port).unwrap(), Port(5));
+}

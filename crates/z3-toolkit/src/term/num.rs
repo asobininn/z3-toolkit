@@ -3,7 +3,10 @@ use std::fmt::{Debug, Display};
 use num_rational::Ratio;
 use z3::ast::{Bool, Int, Real};
 
-use crate::term::{IntoTerm, Ordered, Sort, Term, TermError, prop::Prop};
+use crate::{
+    Encodable,
+    term::{IntoTerm, Ordered, Sort, Term, TermError, prop::Prop, registory_cases},
+};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Q(pub Ratio<i64>);
@@ -63,7 +66,7 @@ impl Sort for bool {
     fn lit(&self) -> Self::Ast {
         Bool::from_bool(*self)
     }
-    fn decode(ast: &Self::Ast) -> Result<Self, super::TermError> {
+    fn read_ast(ast: &Self::Ast) -> Result<Self, super::TermError> {
         ast.as_bool()
             .ok_or_else(|| TermError::Undetermined(ast.to_string()))
     }
@@ -81,7 +84,7 @@ impl Sort for i64 {
     fn lit(&self) -> Self::Ast {
         Int::from_i64(*self)
     }
-    fn decode(ast: &Self::Ast) -> Result<Self, TermError> {
+    fn read_ast(ast: &Self::Ast) -> Result<Self, TermError> {
         ast.as_i64()
             .ok_or_else(|| TermError::Overflow(ast.to_string()))
     }
@@ -130,7 +133,7 @@ impl Sort for Q {
     fn lit(&self) -> Self::Ast {
         real(self.number(), self.denom())
     }
-    fn decode(ast: &Self::Ast) -> Result<Self, TermError> {
+    fn read_ast(ast: &Self::Ast) -> Result<Self, TermError> {
         let (num, den) = ast
             .as_rational()
             .ok_or_else(|| TermError::Irrational(ast.to_string()))?;
@@ -162,6 +165,57 @@ impl Arith for Q {
     }
     fn neg(x: &Self::Ast) -> Self::Ast {
         x.unary_minus()
+    }
+}
+
+impl<E: Encodable> Sort for E {
+    type Ast = Int;
+
+    fn new_const(name: &str) -> Self::Ast {
+        Int::new_const(name)
+    }
+
+    fn lit(&self) -> Self::Ast {
+        Int::from_i64(i64::try_from(self.encode()).expect("Number does not fit within i64"))
+    }
+
+    fn read_ast(ast: &Self::Ast) -> Result<Self, TermError> {
+        let n = ast
+            .as_i64()
+            .ok_or_else(|| TermError::Undetermined(ast.to_string()))?;
+        usize::try_from(n).ok().and_then(E::decode).ok_or_else(|| {
+            TermError::OutOfDomain(format!("Number {n} of {}", std::any::type_name::<E>()))
+        })
+    }
+
+    fn intrinsic(x: &Self::Ast) -> Option<Bool> {
+        let lo = x.ge(Int::from_i64(0));
+        Some(match E::count() {
+            Some(n) => Bool::and(&[lo, x.lt(Int::from_i64(n as i64))]),
+            None => lo,
+        })
+    }
+
+    fn contains_elems(x: &Term<Self>, elems: &[Self]) -> Prop {
+        let codes: Vec<i64> = elems.iter().map(|e| e.encode() as i64).collect();
+        if Self::count().is_some_and(|n| codes.len() == n && interval(&codes).is_some()) {
+            return Prop::from(true);
+        }
+        i64::contains_elems(&x.encode(), &codes)
+    }
+
+    fn cases(x: &Term<Self>) -> Vec<Self> {
+        Self::all_values().unwrap_or_else(|| registory_cases(x))
+    }
+}
+
+impl<E: Encodable> Ordered for E {
+    fn lt(lhs: &Self::Ast, rhs: &Self::Ast) -> Bool {
+        lhs.lt(rhs)
+    }
+
+    fn le(lhs: &Self::Ast, rhs: &Self::Ast) -> Bool {
+        lhs.le(rhs)
     }
 }
 
@@ -213,6 +267,12 @@ impl IntoTerm<Q> for &Term<i64> {
     }
 }
 
+impl<E: Encodable> IntoTerm<E> for E {
+    fn into_term(self) -> Term<E> {
+        Term::lit(self)
+    }
+}
+
 impl From<i64> for Term<Q> {
     fn from(value: i64) -> Self {
         Term::lit(Q::from(value))
@@ -240,5 +300,11 @@ impl Term<Q> {
 
     pub fn is_int(&self) -> Prop {
         Prop::from_ast(self.ast().is_int())
+    }
+}
+
+impl<E: Encodable> Term<E> {
+    pub fn encode(&self) -> Term<i64> {
+        Term::from_ast(self.ast().clone())
     }
 }

@@ -1,6 +1,6 @@
 use z3::ast::{Bool, Dynamic};
 
-use crate::{Prop, Q, Sort, Term, TermError, term::registry};
+use crate::{Encodable, Prop, Q, Sort, Term, TermError, term::registry};
 
 pub trait Symbolic: Clone {
     type Value;
@@ -26,7 +26,7 @@ impl<T: Sort> Symbolic for Term<T> {
         let value = model
             .eval(ast, true)
             .ok_or_else(|| TermError::Undetermined(ast.to_string()))?;
-        let value = T::decode(&value)?;
+        let value = T::read_ast(&value)?;
         // どの制約にも出てこない変数の所属をチェック
         if let Some(membership) = registry::membership(&Dynamic::from_ast(ast))
             && model.eval(&membership, true).and_then(|b| b.as_bool()) == Some(false)
@@ -56,7 +56,7 @@ impl Symbolic for Prop {
         let value = model
             .eval(ast, true)
             .ok_or_else(|| TermError::Undetermined(ast.to_string()))?;
-        bool::decode(&value)
+        bool::read_ast(&value)
     }
 
     fn atoms(&self, out: &mut Vec<Dynamic>) {
@@ -185,6 +185,12 @@ impl IntoSym for i64 {
 }
 impl IntoSym for Q {
     type Out = Term<Q>;
+    fn into_sym(self) -> Self::Out {
+        Term::lit(self)
+    }
+}
+impl<E: Encodable> IntoSym for E {
+    type Out = Term<E>;
     fn into_sym(self) -> Self::Out {
         Term::lit(self)
     }

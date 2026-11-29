@@ -5,12 +5,13 @@ pub use solver::{
     Assertion, Check, Core, Failure, Label, Model, SolveAll, Solver, Tag, differs, equiv, valid,
 };
 pub use term::{
-    Arith, IntoSym, IntoTerm, Join, Operand, Ordered, Prop, Q, Sort, Symbolic, Term, TermError,
+    Arith, Encodable, IntoSym, IntoTerm, Join, Operand, Ordered, Prop, Q, Sort, Symbolic, Term,
+    TermError,
 };
 
 pub mod prelude {
     pub use crate::{
-        Check, Failure, IntoSym, IntoTerm, Model, Operand, Prop, Q, Solver, Symbolic, Term,
-        differs, equiv, valid,
+        Check, Encodable, Failure, IntoSym, IntoTerm, Model, Operand, Prop, Q, Solver, Symbolic,
+        Term, differs, equiv, valid,
     };
 }
