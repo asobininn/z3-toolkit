@@ -3,6 +3,7 @@ mod num;
 mod ops;
 mod prop;
 pub(crate) mod registry;
+mod shape;
 mod sym;
 
 use std::{
@@ -17,6 +18,7 @@ pub use encode::Encodable;
 pub use num::{Arith, Q};
 pub use ops::{Join, Operand};
 pub use prop::Prop;
+pub use shape::{Shape, Sym};
 pub use sym::{IntoSym, Symbolic};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
