@@ -35,7 +35,7 @@ impl Display for TermError {
         use TermError::*;
         match self {
             Undetermined(err) => write!(f, "The value hasn't been set yet: {err}"),
-            Overflow(err) => write!(f, "Doesn't fit within i64: {err}"),
+            Overflow(err) => write!(f, "The number of items exceeds the i32 limit: {err}"),
             Irrational(err) => write!(f, "Can't be expressed as a rational number: {err}"),
             OutOfDomain(err) => write!(f, "Out of Domain: {err}"),
         }
@@ -73,6 +73,8 @@ pub(crate) fn registory_cases<T: Sort>(x: &Term<T>) -> Vec<T> {
 pub trait Ordered: Sort {
     fn lt(lhs: &Self::Ast, rhs: &Self::Ast) -> Bool;
     fn le(lhs: &Self::Ast, rhs: &Self::Ast) -> Bool;
+    /// Host-side order agreeing with `lt`: lhs < rhs ⇔ lit(lhs) < lit(rhs)
+    fn host_cmp(lhs: &Self, rhs: &Self) -> std::cmp::Ordering;
 }
 
 pub struct Term<T: Sort> {

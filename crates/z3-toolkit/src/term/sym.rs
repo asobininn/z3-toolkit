@@ -172,9 +172,9 @@ impl IntoSym for Prop {
     }
 }
 impl IntoSym for bool {
-    type Out = Term<bool>;
+    type Out = Prop;
     fn into_sym(self) -> Self::Out {
-        Term::lit(self)
+        Prop::from(self)
     }
 }
 impl IntoSym for i64 {

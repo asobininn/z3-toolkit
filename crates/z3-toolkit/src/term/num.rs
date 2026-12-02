@@ -8,6 +8,7 @@ use crate::{
     term::{IntoTerm, Ordered, Sort, Term, TermError, prop::Prop, registory_cases},
 };
 
+/// Rational number (ℚ)
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Q(pub Ratio<i64>);
 
@@ -15,11 +16,9 @@ impl Q {
     pub fn new(num: i64, den: i64) -> Self {
         Self(Ratio::new(num, den))
     }
-
     pub fn number(&self) -> i64 {
         *self.0.numer()
     }
-
     pub fn denom(&self) -> i64 {
         *self.0.denom()
     }
@@ -30,25 +29,23 @@ impl From<i64> for Q {
         Self(Ratio::from_integer(value))
     }
 }
-
 impl From<Ratio<i64>> for Q {
     fn from(value: Ratio<i64>) -> Self {
         Self(value)
     }
 }
-
 impl Debug for Q {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         Display::fmt(&self.0, f)
     }
 }
-
 impl Display for Q {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         Display::fmt(&self.0, f)
     }
 }
 
+/// Sorts with arithmetic operatos (ℤ and ℚ)
 pub trait Arith: Ordered {
     fn from_i64(value: i64) -> Self::Ast;
     fn add(lhs: &Self::Ast, rhs: &Self::Ast) -> Self::Ast;
@@ -88,6 +85,8 @@ impl Sort for i64 {
         ast.as_i64()
             .ok_or_else(|| TermError::Overflow(ast.to_string()))
     }
+    /// An interval needs two inequalities instead of n equalities:
+    /// x ∈ {lo, ..., hi} ⇔ lo ≤ x ∧ x ≤ hi; otherwise x ∈ S ⇔ ⋁_{e ∈ S} x = e.
     fn contains_elems(x: &Term<Self>, elems: &[Self]) -> Prop {
         match interval(elems) {
             Some((lo, hi)) => x.ge(lo) & x.le(hi),
@@ -100,9 +99,12 @@ impl Ordered for i64 {
     fn lt(lhs: &Self::Ast, rhs: &Self::Ast) -> Bool {
         lhs.lt(rhs)
     }
-
     fn le(lhs: &Self::Ast, rhs: &Self::Ast) -> Bool {
         lhs.le(rhs)
+    }
+
+    fn host_cmp(lhs: &Self, rhs: &Self) -> std::cmp::Ordering {
+        lhs.cmp(rhs)
     }
 }
 
@@ -148,6 +150,9 @@ impl Ordered for Q {
     fn le(lhs: &Self::Ast, rhs: &Self::Ast) -> Bool {
         lhs.le(rhs)
     }
+    fn host_cmp(lhs: &Self, rhs: &Self) -> std::cmp::Ordering {
+        lhs.cmp(rhs)
+    }
 }
 
 impl Arith for Q {
@@ -176,7 +181,9 @@ impl<E: Encodable> Sort for E {
     }
 
     fn lit(&self) -> Self::Ast {
-        Int::from_i64(i64::try_from(self.encode()).expect("Number does not fit within i64"))
+        Int::from_i64(
+            i64::try_from(self.encode()).expect("The number of items exceeds the i32 limit"),
+        )
     }
 
     fn read_ast(ast: &Self::Ast) -> Result<Self, TermError> {
@@ -213,9 +220,11 @@ impl<E: Encodable> Ordered for E {
     fn lt(lhs: &Self::Ast, rhs: &Self::Ast) -> Bool {
         lhs.lt(rhs)
     }
-
     fn le(lhs: &Self::Ast, rhs: &Self::Ast) -> Bool {
         lhs.le(rhs)
+    }
+    fn host_cmp(lhs: &Self, rhs: &Self) -> std::cmp::Ordering {
+        lhs.encode().cmp(&rhs.encode())
     }
 }
 
@@ -236,37 +245,31 @@ impl IntoTerm<bool> for bool {
         Term::lit(self)
     }
 }
-
 impl IntoTerm<i64> for i64 {
     fn into_term(self) -> Term<i64> {
         Term::lit(self)
     }
 }
-
 impl IntoTerm<Q> for Q {
     fn into_term(self) -> Term<Q> {
         Term::lit(self)
     }
 }
-
 impl IntoTerm<Q> for i64 {
     fn into_term(self) -> Term<Q> {
         Term::lit(Q::from(self))
     }
 }
-
 impl IntoTerm<Q> for Term<i64> {
     fn into_term(self) -> Term<Q> {
         self.to_q()
     }
 }
-
 impl IntoTerm<Q> for &Term<i64> {
     fn into_term(self) -> Term<Q> {
         self.to_q()
     }
 }
-
 impl<E: Encodable> IntoTerm<E> for E {
     fn into_term(self) -> Term<E> {
         Term::lit(self)

@@ -1,10 +1,14 @@
 mod adapters;
+mod consume;
 mod dom;
 mod impls;
 
 use crate::{Encodable, Prop, Shape, Sym};
 
 pub use adapters::{All, Distinct, Elems, Increasing, Interval, OffDiag, Power, Product};
+pub use consume::Quantify;
+#[allow(unused)]
+pub(crate) use consume::sealed::Candidates;
 pub use dom::Dom;
 
 /// A set with a membership predicate x ∈ D

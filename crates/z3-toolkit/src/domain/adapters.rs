@@ -1,4 +1,4 @@
-use std::{fmt::Debug, marker::PhantomData, rc::Rc};
+use std::{array::from_fn, fmt::Debug, marker::PhantomData, rc::Rc};
 
 use crate::{Domain, Encodable, Ordered, Prop, Shape, Sym, Symbolic, domain::Finite};
 
@@ -188,21 +188,71 @@ fn each_in<D: Domain>(base: &D, xs: &[Sym<D::Elem>]) -> Prop {
     Prop::all(xs.iter().map(|x| base.contains(x)))
 }
 
-impl<D: Domain, const N: usize> Domain for Distinct<D, N> {
-    type Elem = [D::Elem; N];
-    fn contains(&self, xs: &Sym<Self::Elem>) -> Prop {
-        each_in(&self.base, xs)
-    }
-}
 impl<D: Domain, const N: usize> Domain for Power<D, N> {
     type Elem = [D::Elem; N];
     fn contains(&self, xs: &Sym<Self::Elem>) -> Prop {
         each_in(&self.base, xs)
     }
 }
-impl<T: Ordered + PartialEq, D: Domain<Elem = T>, const N: usize> Domain for Increasing<D, N> {
+impl<D: Domain, const N: usize> Domain for Distinct<D, N> {
     type Elem = [D::Elem; N];
+    fn contains(&self, xs: &Sym<Self::Elem>) -> Prop {
+        each_in(&self.base, xs) & D::Elem::all_different(xs)
+    }
+}
+impl<T: Ordered + PartialEq, D: Domain<Elem = T>, const N: usize> Domain for Increasing<D, N> {
+    type Elem = [T; N];
     fn contains(&self, xs: &Sym<Self::Elem>) -> Prop {
         each_in(&self.base, xs) & Prop::all(xs.windows(2).map(|x| x[0].lt(&x[1])))
     }
+}
+
+macro_rules! seq_finite {
+    ($Ty:ident, $bound:path, $order:expr, $keep:expr) => {
+        impl<D: Finite, const N: usize> Finite for $Ty<D, N>
+        where
+            $Ty<D, N>: Domain<Elem = [D::Elem; N]>,
+            D::Elem: $bound,
+        {
+            fn elems(&self) -> impl Iterator<Item = Self::Elem> {
+                let mut all: Vec<D::Elem> = self.base.elems().collect();
+                $order(&mut all);
+                index_seqs(all.len(), N, $keep)
+                    .into_iter()
+                    .map(move |ix| from_fn(|i| all[ix[i]].clone()))
+            }
+            fn columns(&self) -> [<D::Elem as Shape>::Columns; N] {
+                let column = self.base.columns();
+                from_fn(|_| column.clone())
+            }
+        }
+    };
+}
+seq_finite!(Power, Shape, keep_order, |_: &[usize]| true);
+seq_finite!(Distinct, Shape, keep_order, |ix: &[usize]| !ix
+    [..ix.len() - 1]
+    .contains(ix.last().unwrap()));
+seq_finite!(
+    Increasing,
+    Ordered,
+    |all: &mut Vec<D::Elem>| all.sort_by(<D::Elem as Ordered>::host_cmp),
+    |ix: &[usize]| ix.len() < 2 || ix[ix.len() - 2] < ix[ix.len() - 1]
+);
+
+fn keep_order<T>(_: &mut Vec<T>) {}
+
+/// Enumerates index sequences in {0, ..., len -1}ⁿ whose every prefix satisfies `keep` (prefix pruning)
+fn index_seqs(len: usize, n: usize, keep: impl Fn(&[usize]) -> bool) -> Vec<Vec<usize>> {
+    (0..n).fold(vec![Vec::new()], |out, _| {
+        out.into_iter()
+            .flat_map(|prefix| {
+                (0..len).map(move |i| {
+                    let mut next = prefix.clone();
+                    next.push(i);
+                    next
+                })
+            })
+            .filter(|ix| keep(ix))
+            .collect()
+    })
 }

@@ -160,15 +160,14 @@ enum Hand {
     Paper,
 }
 impl Encodable for Hand {
+    fn count() -> Option<usize> {
+        Some(3)
+    }
     fn encode(self) -> usize {
         self as usize
     }
-
-    fn decode(n: usize) -> Option<Self> {
-        [Hand::Rock, Hand::Scissors, Hand::Paper].get(n).copied()
-    }
-    fn count() -> Option<usize> {
-        Some(3)
+    fn decode(i: usize) -> Option<Self> {
+        [Hand::Rock, Hand::Scissors, Hand::Paper].get(i).copied()
     }
 }
 
@@ -257,4 +256,94 @@ fn domain() {
     for (name, actual, expected) in cases {
         assert_eq!(actual, expected, "{name}");
     }
+}
+
+#[test]
+fn seq_domains_agree_with_contains() {
+    let shuffled = [3, 1, 2].domain();
+    let listed: Vec<[i64; 2]> = shuffled.increasing::<2>().elems().collect();
+    assert_eq!(listed, [[1, 2], [1, 3], [2, 3]]);
+
+    let xs = shuffled.increasing::<2>().fresh("p q");
+    let mut s = Solver::new();
+    s.add(xs[0].ne(0)); // ⊤
+    let mut solved: Vec<[i64; 2]> = s
+        .solve_all()
+        .map(|m| m.unwrap().get(&xs).unwrap())
+        .collect();
+    solved.sort();
+    assert_eq!(solved, listed);
+}
+
+#[test]
+fn send_more_money() -> Result<(), Failure> {
+    let vars = (0..=9).domain().distinct().fresh("s e n d m o r y");
+    let [s, e, n, d, m, o, r, y] = vars.clone();
+    let word = |ds: &[&Term<i64>]| {
+        ds.iter()
+            .fold(Term::lit(0), |acc, d| acc * 10 + (*d).clone())
+    };
+    let send = word(&[&s, &e, &n, &d]);
+    let more = word(&[&m, &o, &r, &e]);
+    let money = word(&[&m, &o, &n, &e, &y]);
+
+    let mut solver = Solver::new();
+    solver.add(s.ne(0).label("s"));
+    solver.add(m.ne(0).label("m"));
+    solver.add((send + more).eq(money));
+    let model = solver.solve()?;
+    assert_eq!(model.get(&vars)?, [9, 5, 6, 7, 1, 0, 8, 2]);
+    assert_eq!(solver.solve_all().over(&vars).count(), 1);
+    Ok(())
+}
+
+fn beats_table(p: &Term<Hand>, q: &Term<Hand>) -> Prop {
+    use Hand::*;
+    p.by_cases(|pv| {
+        q.by_cases(|qv| {
+            matches!(
+                (pv, qv),
+                (Rock, Scissors) | (Scissors, Paper) | (Paper, Rock)
+            )
+        })
+    })
+}
+
+fn beats(p: &Term<Hand>, q: &Term<Hand>) -> Prop {
+    ((q.encode() - p.encode()) % 3).eq(1)
+}
+
+#[test]
+fn rock_scissors_paper() {
+    let [p, q, r] = Hand::all().power().fresh("p q r");
+    let next = |h: &Term<Hand>| h.by_cases(|v| Hand::decode((v.encode() + 1) % 3).unwrap());
+    let truth = Prop::from(true);
+    let cases: Vec<(&str, Prop)> = vec![
+        (
+            "talbe(p, q) ⇔ beats(p, q)",
+            beats_table(&p, &q).iff(beats(&p, &q)),
+        ),
+        ("¬beats(p, p)", !beats(&p, &p)),
+        (
+            "beats(p, q) → ¬beats(q, p)",
+            beats(&p, &q).implies(!beats(&q, &p)),
+        ),
+        (
+            "beats(p, q) ⇔ beats(next p, next q)",
+            beats(&p, &q).iff(beats(&next(&p), &next(&q))),
+        ),
+        (
+            "beats(p, q) ∧ beats(q, r) → beats(r, p)",
+            (beats(&p, &q) & beats(&q, &r)).implies(beats(&r, &p)),
+        ),
+        (
+            "∃! h. beats(p, h)",
+            Hand::all().exists_one(|h| beats(&p, &Term::lit(h))),
+        ),
+    ];
+    for (name, prop) in cases {
+        assert!(valid(&truth, &prop).holds(), "{name}");
+    }
+    assert!(equiv(&beats_table(&p, &q), &beats(&p, &q)).holds());
+    assert!(!valid(&truth, &beats(&p, &q).implies(beats(&q, &r))).holds());
 }
