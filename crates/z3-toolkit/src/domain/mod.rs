@@ -1,1 +1,83 @@
+mod adapters;
+mod dom;
+mod impls;
 
+use crate::{Encodable, Prop, Shape, Sym};
+
+pub use adapters::{All, Elems, Interval};
+pub use dom::Dom;
+
+/// A set with a membership predicate x ∈ D
+pub trait Domain {
+    type Elem: Shape;
+
+    fn contains(&self, x: &Sym<Self::Elem>) -> Prop;
+}
+
+/// A domain with an explicit finite enumeration
+pub trait Finite: Domain {
+    fn elems(&self) -> impl Iterator<Item = Self::Elem>;
+
+    fn columns(&self) -> <Self::Elem as Shape>::Columns {
+        Self::Elem::columns(&self.elems().collect::<Vec<_>>())
+    }
+}
+
+/// Default membership for finite domains
+/// x ∈ D ⟺ ⋁_{e ∈ D} x = e
+pub fn contains_by_elems<D: Finite + ?Sized>(domain: &D, x: &Sym<D::Elem>) -> Prop {
+    D::Elem::contains_elems(x, &domain.elems().collect::<Vec<_>>())
+}
+
+pub trait IntoDomain {
+    type Domain: Domain;
+
+    fn domain(self) -> Self::Domain;
+}
+
+/// The domain of all values of a closed type
+pub trait AllDomain: Encodable {
+    fn all() -> Dom<All<Self>> {
+        Dom::new(All::new())
+    }
+}
+impl<E: Encodable> AllDomain for E {}
+
+/// The integers ℤ
+#[derive(Debug, Clone, Copy)]
+pub struct Z;
+impl Domain for Z {
+    type Elem = i64;
+    fn contains(&self, _: &Sym<Self::Elem>) -> Prop {
+        Prop::from(true)
+    }
+}
+
+/// The naturals ℕ = {x ∈ ℤ | x ≥ 0}
+pub struct N;
+impl Domain for N {
+    type Elem = i64;
+    fn contains(&self, x: &Sym<Self::Elem>) -> Prop {
+        x.ge(0)
+    }
+}
+
+pub(crate) fn split_names(spec: &str) -> Vec<&str> {
+    let names: Vec<&str> = spec.split_whitespace().collect();
+    assert!(!names.is_empty(), "Variables need names.");
+    names
+}
+
+pub(crate) fn single_name(spec: &str) -> &str {
+    let names = split_names(spec);
+    assert!(names.len() == 1, "One name: {spec:?}");
+    names[0]
+}
+
+pub(crate) fn auto_names(base: &str, arith: usize) -> Vec<String> {
+    if arith == 1 {
+        vec![base.to_string()]
+    } else {
+        (0..arith).map(|i| format!("{base}.{i}")).collect()
+    }
+}

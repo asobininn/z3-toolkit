@@ -238,3 +238,16 @@ fn encodable() {
     s.add(port.encode().eq(5));
     assert_eq!(s.solve().unwrap().get(&port).unwrap(), Port(5));
 }
+
+#[test]
+fn domain() {
+    let digits = (1..=9).domain();
+    let cases: Vec<(&str, usize, usize)> = vec![
+        ("filter", (digits.filter(|d| d % 2 == 0).len()), 4),
+        ("map", (digits.map(|d| d % 3).len()), 3),
+        ("Hand::all", Hand::all().len(), 3),
+    ];
+    for (name, actual, expected) in cases {
+        assert_eq!(actual, expected, "{name}");
+    }
+}

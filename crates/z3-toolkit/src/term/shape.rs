@@ -4,6 +4,9 @@ use z3::ast::{Ast, Bool};
 
 use crate::{Prop, Sort, Symbolic, Term, term::registry};
 
+/// Sym(atom) = Term(atom)
+/// Sym(A × B) = Sym(A) × Sym(B)
+/// Sym(Tᴺ) = Sym(T)ᴺ
 pub type Sym<T> = <T as Shape>::Sym;
 
 /// Types usable as domain elements
