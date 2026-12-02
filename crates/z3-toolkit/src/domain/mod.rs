@@ -4,7 +4,7 @@ mod impls;
 
 use crate::{Encodable, Prop, Shape, Sym};
 
-pub use adapters::{All, Elems, Interval};
+pub use adapters::{All, Distinct, Elems, Increasing, Interval, OffDiag, Power, Product};
 pub use dom::Dom;
 
 /// A set with a membership predicate x ∈ D

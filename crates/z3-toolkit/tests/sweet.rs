@@ -243,8 +243,15 @@ fn encodable() {
 fn domain() {
     let digits = (1..=9).domain();
     let cases: Vec<(&str, usize, usize)> = vec![
+        ("sub", (digits.clone() - [5]).len(), 8),
+        ("sum", (digits.clone() | [0, 10]).len(), 11),
+        ("mul", (digits.clone() & [1, 2, 20]).len(), 2),
+        ("xor", (digits.clone() ^ [9, 10]).len(), 9),
         ("filter", (digits.filter(|d| d % 2 == 0).len()), 4),
         ("map", (digits.map(|d| d % 3).len()), 3),
+        ("sigma", (0..4).domain().sigma(|&i| i + i..4).len(), 6),
+        ("off_diag", digits.off_diag().len(), 72),
+        ("step_by", digits.step_by(4).len(), 3),
         ("Hand::all", Hand::all().len(), 3),
     ];
     for (name, actual, expected) in cases {

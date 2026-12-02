@@ -1,6 +1,6 @@
 use std::{fmt::Debug, marker::PhantomData, rc::Rc};
 
-use crate::{Domain, Encodable, Prop, Shape, Sym, domain::Finite};
+use crate::{Domain, Encodable, Ordered, Prop, Shape, Sym, Symbolic, domain::Finite};
 
 /// A domain given by its elements S
 /// x ∈ S ⟺ ⋁_{e ∈ S} x = e
@@ -112,5 +112,97 @@ impl<E: Encodable> Finite for All<E> {
             )
         });
         all.into_iter()
+    }
+}
+
+/// Product:
+/// (x, y) ∈ D × E ⇔ x ∈ D ∧ y ∈ E
+#[derive(Clone)]
+pub struct Product<D, E> {
+    pub(crate) lhs: D,
+    pub(crate) rhs: E,
+}
+
+impl<D: Domain, E: Domain> Domain for Product<D, E> {
+    type Elem = (D::Elem, E::Elem);
+    fn contains(&self, (x, y): &Sym<Self::Elem>) -> Prop {
+        self.lhs.contains(x) & self.rhs.contains(y)
+    }
+}
+impl<D: Finite, E: Finite> Finite for Product<D, E> {
+    fn elems(&self) -> impl Iterator<Item = Self::Elem> {
+        let rhs: Vec<E::Elem> = self.rhs.elems().collect();
+        self.lhs
+            .elems()
+            .flat_map(move |x| rhs.clone().into_iter().map(move |y| (x.clone(), y)))
+    }
+}
+
+/// Off-diagonal pairs:
+/// (x, y) ∈ offDiag(D) ⇔ x ∈ D ∧ y ∈ D ∧ x ≠ y
+#[derive(Clone)]
+pub struct OffDiag<D> {
+    pub(crate) base: D,
+}
+impl<D: Domain> Domain for OffDiag<D> {
+    type Elem = (D::Elem, D::Elem);
+    fn contains(&self, (x, y): &Sym<Self::Elem>) -> Prop {
+        self.base.contains(x) & self.base.contains(y) & !x.sym_eq(y)
+    }
+}
+impl<D: Finite> Finite for OffDiag<D> {
+    fn elems(&self) -> impl Iterator<Item = Self::Elem> {
+        let all: Vec<D::Elem> = self.base.elems().collect();
+        all.iter()
+            .flat_map(|i| {
+                all.iter()
+                    .filter(move |j| *j != i)
+                    .map(move |j| (i.clone(), j.clone()))
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+    }
+}
+
+/// Injective tuples (Fin N ↪ D):
+/// ⋀ᵢ xᵢ ∈ D ∧ ⋀_{i<j} xᵢ ≠ xⱼ.
+#[derive(Clone)]
+pub struct Distinct<D, const N: usize> {
+    pub(crate) base: D,
+}
+
+/// Power: \vec{x} ∈ Dᴺ ⇔ ⋀ᵢ xᵢ ∈ D
+#[derive(Clone)]
+pub struct Power<D, const N: usize> {
+    pub(crate) base: D,
+}
+
+/// Strictly increasing tuples:
+/// ⋀ᵢ xᵢ ∈ D ∧ x₁ < x₂ < ... < xₙ
+#[derive(Clone)]
+pub struct Increasing<D, const N: usize> {
+    pub(crate) base: D,
+}
+
+fn each_in<D: Domain>(base: &D, xs: &[Sym<D::Elem>]) -> Prop {
+    Prop::all(xs.iter().map(|x| base.contains(x)))
+}
+
+impl<D: Domain, const N: usize> Domain for Distinct<D, N> {
+    type Elem = [D::Elem; N];
+    fn contains(&self, xs: &Sym<Self::Elem>) -> Prop {
+        each_in(&self.base, xs)
+    }
+}
+impl<D: Domain, const N: usize> Domain for Power<D, N> {
+    type Elem = [D::Elem; N];
+    fn contains(&self, xs: &Sym<Self::Elem>) -> Prop {
+        each_in(&self.base, xs)
+    }
+}
+impl<T: Ordered + PartialEq, D: Domain<Elem = T>, const N: usize> Domain for Increasing<D, N> {
+    type Elem = [D::Elem; N];
+    fn contains(&self, xs: &Sym<Self::Elem>) -> Prop {
+        each_in(&self.base, xs) & Prop::all(xs.windows(2).map(|x| x[0].lt(&x[1])))
     }
 }
