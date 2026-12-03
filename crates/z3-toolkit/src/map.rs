@@ -99,7 +99,7 @@ impl<K: Shape + Ord, V> Map<K, V> {
     }
 }
 
-impl<K: Sort + Ord, V> Index<K> for Map<K, V> {
+impl<K: Shape + Ord, V> Index<K> for Map<K, V> {
     type Output = V;
     fn index(&self, key: K) -> &Self::Output {
         self.get(&key)

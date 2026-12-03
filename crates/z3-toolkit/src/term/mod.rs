@@ -63,6 +63,7 @@ pub trait Sort: Clone + Debug + 'static {
         registry_cases(x)
     }
 
+    #[doc(hidden)]
     fn whole_type_exact() -> bool {
         true
     }

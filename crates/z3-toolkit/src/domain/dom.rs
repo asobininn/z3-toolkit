@@ -49,6 +49,13 @@ impl<D: Finite> Finite for Dom<D> {
     }
 }
 
+impl<D: Domain> IntoDomain for Dom<D> {
+    type Domain = Dom<D>;
+    fn domain(self) -> Self::Domain {
+        self
+    }
+}
+
 impl<D: Domain + Clone> IntoDomain for &D {
     type Domain = Dom<D>;
     fn domain(self) -> Self::Domain {

@@ -25,19 +25,22 @@ pub fn is_var(ast: &impl Ast) -> bool {
 }
 
 pub(crate) fn declare<T: Clone + 'static>(var: &impl Ast, membership: Bool, elems: Option<Vec<T>>) {
-    assert!(is_var(var));
+    assert!(
+        is_var(var),
+        "`{var:?}` is not a variable (an uninterpreted constant)"
+    );
     let key = Dynamic::from_ast(var);
     let name = var.decl().name();
     TABLE.with_borrow_mut(|table| match table.get(&key) {
         Some(entry) => {
             assert!(
                 entry.rust_type == type_name::<T>(),
-                "The variable `{name}` has already been declared with a different type({})",
+                "The variable `{name}` has already been declared with a different type ({})",
                 entry.rust_type
             );
             assert!(
                 entry.membership.ast_eq(&membership),
-                "The variable `{name}` has already been with a different domain: {} and {}",
+                "The variable `{name}` has already been declared with a different domain: {} and {}",
                 entry.membership,
                 membership
             );

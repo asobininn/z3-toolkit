@@ -143,6 +143,9 @@ impl<D: Finite, E: Finite> Finite for Product<D, E> {
     fn columns(&self) -> <Self::Elem as Shape>::Columns {
         (self.lhs.columns(), self.rhs.columns())
     }
+    fn listing(&self) -> Option<<Self::Elem as Shape>::Columns> {
+        Some((self.lhs.listing()?, self.rhs.listing()?))
+    }
 }
 
 /// Off-diagonal pairs:
@@ -171,6 +174,10 @@ impl<D: Finite> Finite for OffDiag<D> {
     }
     fn columns(&self) -> <Self::Elem as Shape>::Columns {
         (self.base.columns(), self.base.columns())
+    }
+    fn listing(&self) -> Option<<Self::Elem as Shape>::Columns> {
+        let column = self.base.listing()?;
+        Some((column.clone(), column))
     }
 }
 
@@ -234,6 +241,10 @@ macro_rules! seq_finite {
             fn columns(&self) -> [<D::Elem as Shape>::Columns; N] {
                 let column = self.base.columns();
                 from_fn(|_| column.clone())
+            }
+            fn listing(&self) -> Option<[<D::Elem as Shape>::Columns; N]> {
+                let column = self.base.listing()?;
+                Some(from_fn(|_| column.clone()))
             }
         }
     };

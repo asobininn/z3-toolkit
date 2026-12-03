@@ -88,6 +88,17 @@ impl Encodable for Port {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+struct Even(usize);
+impl Encodable for Even {
+    fn encode(self) -> usize {
+        2 * self.0
+    }
+    fn decode(n: usize) -> Option<Self> {
+        n.is_multiple_of(2).then_some(Self(n / 2))
+    }
+}
+
 #[test]
 fn logic() {
     check(
@@ -555,4 +566,10 @@ fn listing() {
     let mut s = Solver::new();
     s.add(x.eq(1));
     assert_eq!(s.solve_all().over(&(x, y)).take(10).count(), 3);
+}
+
+#[test]
+#[should_panic(expected = "is not surjective")]
+fn non_surjective_has_no_all() {
+    let _ = Even::all();
 }
