@@ -138,7 +138,7 @@ impl<D: Finite + Clone> Dom<D> {
     }
 
     /// Image under a known function:
-    /// f[D] = {f(x) | x ∈ D}
+    /// f\[D\] = {f(x) | x ∈ D}
     pub fn map<U: Shape>(&self, f: impl Fn(D::Elem) -> U) -> Dom<Elems<U>> {
         Dom(Elems::new(self.iter().map(f)))
     }
@@ -156,6 +156,7 @@ impl<D: Finite + Clone> Dom<D> {
 
     /// Dependent product:
     /// Σ_{i ∈ D} E(i) = {(i, j) | i ∈ D, j ∈ E(i)}
+    #[allow(clippy::type_complexity)]
     pub fn sigma<R: IntoDomain>(
         &self,
         f: impl Fn(&D::Elem) -> R,

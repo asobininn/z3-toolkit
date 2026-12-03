@@ -155,6 +155,7 @@ impl<A: Shape + Ord, B: Sort + Shape + Ord, C: Symbolic> Shr<Map<B, C>> for Map<
 /// `g << f` = g ∘ f
 impl<A: Shape + Ord, B: Sort + Shape + Ord, C: Symbolic> Shl<Map<A, Term<B>>> for Map<B, C> {
     type Output = Map<A, C>;
+    #[allow(clippy::suspicious_arithmetic_impl)]
     fn shl(self, f: Map<A, Term<B>>) -> Self::Output {
         f >> self
     }
