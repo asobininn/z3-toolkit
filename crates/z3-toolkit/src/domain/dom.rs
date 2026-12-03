@@ -4,7 +4,7 @@ use std::{
 };
 
 use crate::{
-    Prop, Shape, Sym,
+    Equiv, Map, Prop, Set, Shape, Sort, Sym, Term,
     domain::{
         Distinct, Domain, Elems, Finite, Increasing, IntoDomain, OffDiag, Power, Product,
         auto_names, single_name, split_names,
@@ -85,6 +85,39 @@ impl<D: Finite> Dom<D> {
         D::Elem::declare(&sym, membership.ast(), columns);
         sym
     }
+
+    pub fn fresh_set(&self, name: &str) -> Set<D::Elem>
+    where
+        D::Elem: Ord,
+    {
+        let name = single_name(name);
+        let keys: Vec<D::Elem> = self.0.elems().collect();
+        let hits = keys
+            .iter()
+            .map(|k| Term::<bool>::unbounded(&format!("{name}[{k:?}]")))
+            .collect();
+        Set::from_parts(keys, hits)
+    }
+
+    pub fn fresh_map<V: Finite>(&self, name: &str, values: &Dom<V>) -> Map<D::Elem, Sym<V::Elem>>
+    where
+        D::Elem: Ord,
+    {
+        let name = single_name(name);
+        let columns = values.0.columns();
+        let keys: Vec<D::Elem> = self.0.elems().collect();
+        let vals = keys
+            .iter()
+            .map(|k| {
+                let names = auto_names(&format!("{name}[{k:?}]"), V::Elem::arity());
+                values.fresh_with(
+                    &names.iter().map(String::as_str).collect::<Vec<_>>(),
+                    &columns,
+                )
+            })
+            .collect();
+        Map::from_parts(keys, vals)
+    }
 }
 
 impl<D: Finite + Clone> Dom<D> {
@@ -164,6 +197,57 @@ impl<D: Finite + Clone> Dom<D> {
 
     pub fn step_by(&self, step: usize) -> Dom<Elems<D::Elem>> {
         Dom(Elems::from_vec(self.iter().step_by(step).collect()))
+    }
+}
+
+impl<A: Sort + Ord, D: Finite<Elem = A>> Dom<D> {
+    /// A bijection D ≃ E, linked by channeling: to(k) = u ⇔ inv(u) = k.
+    /// With to : D → E and inv: E → D both total, this makes them mutually inverse.
+    pub fn equiv<B: Sort + Ord, E: Finite<Elem = B>>(
+        &self,
+        name: &str,
+        other: &Dom<E>,
+    ) -> Equiv<A, B> {
+        let name = single_name(name);
+        let keys: Vec<A> = self.0.elems().collect();
+        let others: Vec<B> = other.0.elems().collect();
+        assert_eq!(
+            keys.len(),
+            others.len(),
+            "The number of elements on either side of the bijection `{name}` is different"
+        );
+        let to: Vec<Term<B>> = keys
+            .iter()
+            .map(|k| Term::from_ast(B::new_const(&format!("{name}[{k:?}]"))))
+            .collect();
+        let inv: Vec<Term<A>> = others
+            .iter()
+            .map(|u| Term::from_ast(A::new_const(&format!("{name}.inv[{u:?}]"))))
+            .collect();
+        // channeling: to[k] == u ⇔ inv[u] == k
+        let mut channel = Vec::new();
+        for (k, to_k) in keys.iter().zip(&to) {
+            for (u, inv_u) in others.iter().zip(&inv) {
+                channel.push(
+                    to_k.eq(Term::lit(u.clone()))
+                        .iff(inv_u.eq(Term::lit(k.clone()))),
+                );
+            }
+        }
+        let channel = Prop::all(channel);
+        let (to_columns, inv_columns) = (other.0.columns(), self.0.columns());
+        for x in &to {
+            let range = other.0.contains(x) & channel.clone();
+            B::declare(x, range.ast(), &to_columns);
+        }
+        for x in &inv {
+            let range = self.0.contains(x) & channel.clone();
+            A::declare(x, range.ast(), &inv_columns);
+        }
+        Equiv {
+            to: Map::from_parts(keys, to),
+            inv: Map::from_parts(others, inv),
+        }
     }
 }
 

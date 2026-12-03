@@ -1,0 +1,148 @@
+use std::{
+    collections::BTreeSet,
+    fmt::Debug,
+    ops::{BitAnd, BitOr, BitXor, Sub},
+};
+
+use z3::ast::{Bool, Dynamic};
+
+use crate::{
+    Finite, IntoDomain, Map, Prop, Shape, Sort, Symbolic, Term, TermError, domain::Candidates,
+};
+
+#[derive(Clone)]
+pub struct Set<T> {
+    map: Map<T, Term<bool>>,
+}
+
+impl<T: Debug> Debug for Set<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        Debug::fmt(&self.map, f)
+    }
+}
+
+impl<T: Shape + Ord> Set<T> {
+    pub(crate) fn from_parts(keys: Vec<T>, hits: Vec<Term<bool>>) -> Set<T> {
+        Self {
+            map: Map::from_parts(keys, hits),
+        }
+    }
+
+    pub fn keys(&self) -> impl DoubleEndedIterator<Item = &T> + ExactSizeIterator {
+        self.map.keys()
+    }
+
+    pub fn as_map(&self) -> &Map<T, Term<bool>> {
+        &self.map
+    }
+
+    pub fn contains(&self, key: &T) -> Prop {
+        match self.map.get(key) {
+            Some(hit) => hit.clone().into(),
+            None => Prop::from(false),
+        }
+    }
+
+    /// Cardinality: ∣A∣ = Σ_{k ∈ U} ite(χ_A(k), 1, 0)
+    pub fn len(&self) -> Term<i64> {
+        let ones = self
+            .as_map()
+            .values()
+            .map(|hit| Prop::from(hit.clone()).ite(1, 0));
+        ones.reduce(|acc, x| acc + x)
+            .unwrap_or_else(|| Term::lit(0))
+    }
+
+    pub fn is_empty(&self) -> Prop {
+        Prop::all(self.map.values().map(|hit| !hit.clone()))
+    }
+
+    /// A ⊆ B ⇔ ⋀_{k ∈ U} χ_A(k) → χ_B(k)
+    pub fn is_subset(&self, other: &Set<T>) -> Prop {
+        self.map.same_keys(&other.map);
+        let pairs = self.map.values().zip(other.map.values());
+        Prop::all(pairs.map(|(lhs, rhs)| Prop::from(lhs.clone()).implies(rhs.clone())))
+    }
+
+    fn zip_with(&self, other: &Set<T>, f: impl Fn(&Bool, &Bool) -> Bool) -> Self {
+        Self {
+            map: self.map.zip_with(&other.map, |lhs, rhs| {
+                Term::from_ast(f(lhs.ast(), rhs.ast()))
+            }),
+        }
+    }
+}
+
+impl<T: Sort + Shape> Set<T> {
+    pub fn contains_term(&self, x: &Term<T>) -> Prop {
+        self.map.at(x).into()
+    }
+}
+
+macro_rules! set_op {
+    ($Trait:ident, $method:ident, |$lhs:ident, $rhs:ident| $both:expr) => {
+        impl<T: Shape + Ord> $Trait for Set<T> {
+            type Output = Set<T>;
+            fn $method(self, rhs: Self) -> Self::Output {
+                self.zip_with(&rhs, |$lhs, $rhs| $both)
+            }
+        }
+    };
+}
+set_op!(BitOr, bitor, |lhs, rhs| Bool::or(&[lhs, rhs]));
+set_op!(BitAnd, bitand, |lhs, rhs| Bool::and(&[lhs, rhs]));
+set_op!(Sub, sub, |lhs, rhs| Bool::and(&[
+    lhs.clone(),
+    Bool::not(rhs)
+]));
+set_op!(BitXor, bitxor, |lhs, rhs| lhs.xor(rhs));
+
+impl<T: Shape + Ord, R: IntoDomain> BitAnd<R> for Set<T>
+where
+    R::Domain: Finite<Elem = T>,
+{
+    type Output = Set<T>;
+    fn bitand(self, rhs: R) -> Self::Output {
+        let rhs: Vec<T> = rhs.domain().elems().collect();
+        Set {
+            map: self.map.map_vals(|k, hit| {
+                if rhs.contains(k) {
+                    hit.clone()
+                } else {
+                    Term::lit(false)
+                }
+            }),
+        }
+    }
+}
+impl<T: Shape + Ord> Symbolic for Set<T> {
+    type Value = BTreeSet<T>;
+    fn ite(cond: &Bool, on_true: &Self, on_false: &Self) -> Self {
+        Self {
+            map: Map::ite(cond, &on_true.map, &on_false.map),
+        }
+    }
+    fn sym_eq(&self, rhs: &Self) -> Prop {
+        self.map.sym_eq(&rhs.map)
+    }
+    fn read(&self, model: &z3::Model) -> Result<Self::Value, TermError> {
+        let pairs = self.map.read(model)?;
+        Ok(pairs
+            .into_iter()
+            .filter(|(_, hit)| *hit)
+            .map(|(k, _)| k)
+            .collect())
+    }
+    fn atoms(&self, out: &mut Vec<Dynamic>) {
+        self.map.atoms(out);
+    }
+}
+impl<T: Shape + Ord> Candidates for Set<T> {
+    type Elem = T;
+    fn candidates(&self) -> Vec<(Self::Elem, Option<Prop>)> {
+        self.map
+            .iter()
+            .map(|(k, hit)| (k.clone(), Some(hit.clone().into())))
+            .collect()
+    }
+}

@@ -21,8 +21,69 @@ fn check<T: Sort + Copy>(values: &[T], rows: &[Row<T>]) {
     }
 }
 
+fn assert_rows(rows: Vec<(&str, Check, bool)>) {
+    for (name, check, expected) in rows {
+        assert_eq!(check.holds(), expected, "{name}");
+    }
+}
+
 fn prop(t: &Term<bool>) -> Prop {
     Prop::from(t.clone())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum Hand {
+    Rock,
+    Scissors,
+    Paper,
+}
+impl Encodable for Hand {
+    fn count() -> Option<usize> {
+        Some(3)
+    }
+    fn encode(self) -> usize {
+        self as usize
+    }
+    fn decode(i: usize) -> Option<Self> {
+        [Hand::Rock, Hand::Scissors, Hand::Paper].get(i).copied()
+    }
+}
+
+fn next(h: Hand) -> Hand {
+    use Hand::*;
+    match h {
+        Rock => Scissors,
+        Scissors => Paper,
+        Paper => Rock,
+    }
+}
+
+fn beats_table(p: &Term<Hand>, q: &Term<Hand>) -> Prop {
+    use Hand::*;
+    p.by_cases(|pv| {
+        q.by_cases(|qv| {
+            matches!(
+                (pv, qv),
+                (Rock, Scissors) | (Scissors, Paper) | (Paper, Rock)
+            )
+        })
+    })
+}
+
+fn beats(p: &Term<Hand>, q: &Term<Hand>) -> Prop {
+    ((q.encode() - p.encode()) % 3).eq(1)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+struct Port(usize);
+impl Encodable for Port {
+    fn encode(self) -> usize {
+        self.0
+    }
+
+    fn decode(n: usize) -> Option<Self> {
+        Some(Self(n))
+    }
 }
 
 #[test]
@@ -153,45 +214,6 @@ fn model() {
     );
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-enum Hand {
-    Rock,
-    Scissors,
-    Paper,
-}
-impl Encodable for Hand {
-    fn count() -> Option<usize> {
-        Some(3)
-    }
-    fn encode(self) -> usize {
-        self as usize
-    }
-    fn decode(i: usize) -> Option<Self> {
-        [Hand::Rock, Hand::Scissors, Hand::Paper].get(i).copied()
-    }
-}
-
-fn next(h: Hand) -> Hand {
-    use Hand::*;
-    match h {
-        Rock => Scissors,
-        Scissors => Paper,
-        Paper => Rock,
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-struct Port(usize);
-impl Encodable for Port {
-    fn encode(self) -> usize {
-        self.0
-    }
-
-    fn decode(n: usize) -> Option<Self> {
-        Some(Self(n))
-    }
-}
-
 #[test]
 fn encodable() {
     check(
@@ -297,22 +319,6 @@ fn send_more_money() -> Result<(), Failure> {
     Ok(())
 }
 
-fn beats_table(p: &Term<Hand>, q: &Term<Hand>) -> Prop {
-    use Hand::*;
-    p.by_cases(|pv| {
-        q.by_cases(|qv| {
-            matches!(
-                (pv, qv),
-                (Rock, Scissors) | (Scissors, Paper) | (Paper, Rock)
-            )
-        })
-    })
-}
-
-fn beats(p: &Term<Hand>, q: &Term<Hand>) -> Prop {
-    ((q.encode() - p.encode()) % 3).eq(1)
-}
-
 #[test]
 fn rock_scissors_paper() {
     let [p, q, r] = Hand::all().power().fresh("p q r");
@@ -346,4 +352,140 @@ fn rock_scissors_paper() {
     }
     assert!(equiv(&beats_table(&p, &q), &beats(&p, &q)).holds());
     assert!(!valid(&truth, &beats(&p, &q).implies(beats(&q, &r))).holds());
+}
+
+#[test]
+fn subsets_summing_to_15() {
+    let digits = (1..=9).domain();
+
+    let mut s = Solver::new();
+    let k = digits.fresh_set("k");
+    s.add(k.len().eq(3));
+    s.add(k.sum(|d| d).eq(15));
+    assert_eq!(s.solve_all().over(&k).count(), 8);
+
+    let mut s = Solver::new();
+    let [a, b, c] = digits.increasing().fresh("a b c");
+    s.add((a + b + c).eq(15));
+    assert_eq!(s.solve_all().count(), 8);
+}
+
+#[test]
+fn map() {
+    let top = Prop::from(true);
+    let digits = (0..=2).domain();
+    let f = Hand::all().fresh_map("f", &digits);
+    let g = digits.fresh_map("g", &Hand::all());
+    let other = Hand::all().fresh_map("f2", &digits);
+    let h = Hand::all().fresh("h");
+    let composed = f.clone() >> g.clone();
+    assert_rows(vec![
+        (
+            "f(k) ∈ {0,1,2}",
+            valid(&top, &Prop::all(f.values().map(|v| v.ge(0) & v.le(2)))),
+            true,
+        ),
+        (
+            "h = k → f(h) = f[k]",
+            valid(
+                &top,
+                &Prop::all(
+                    f.iter()
+                        .map(|(k, v)| h.eq(*k).implies(f.at(&h).eq(v.clone()))),
+                ),
+            ),
+            true,
+        ),
+        (
+            "(f >> g)(a) = g(f(a))",
+            valid(
+                &top,
+                &Prop::all(f.iter().map(|(a, b)| composed[*a].eq(g.at(b)))),
+            ),
+            true,
+        ),
+        (
+            "g << f == f >> g",
+            equiv(&(g.clone() << f.clone()), &composed),
+            true,
+        ),
+        ("f = f2", equiv(&f, &other), false),
+    ]);
+}
+
+#[test]
+fn set() {
+    let top = Prop::from(true);
+    let universe = (1..=4).domain();
+    let s = universe.fresh_set("S");
+    let t = universe.fresh_set("T");
+    let x = universe.fresh("x");
+    assert_rows(vec![
+        (
+            "S ∪ T = T ∪ S",
+            equiv(&(s.clone() | t.clone()), &(t.clone() | s.clone())),
+            true,
+        ),
+        (
+            "S \\ T ⊆ S",
+            valid(&top, &(s.clone() - t.clone()).is_subset(&s)),
+            true,
+        ),
+        (
+            "S △ T = (S \\ T) ∪ (T \\ S)",
+            equiv(
+                &(s.clone() ^ t.clone()),
+                &((s.clone() - t.clone()) | (t.clone() - s.clone())),
+            ),
+            true,
+        ),
+        (
+            "∣S ∪ T∣ + ∣S ∩ T∣ = ∣S∣ + ∣T∣",
+            valid(
+                &top,
+                &(((s.clone() | t.clone()).len() + (s.clone() & t.clone()).len())
+                    .eq(s.len() + t.len())),
+            ),
+            true,
+        ),
+        (
+            "x ∈ S ⇔ ⋁ₖ (x = k ∧ k ∈ S)",
+            (valid(
+                &top,
+                &s.contains_term(&x)
+                    .iff(Prop::any(s.keys().map(|k| x.eq(*k) & s.contains(k)))),
+            )),
+            true,
+        ),
+        ("S ⊆ T", valid(&top, &s.is_subset(&t)), false),
+    ]);
+}
+
+#[test]
+fn bijection() {
+    let top = Prop::from(true);
+    let digits = (0..=2).domain();
+    let e = Hand::all().equiv("e", &digits);
+    assert_rows(vec![
+        (
+            "inv(to(k)) = k",
+            valid(
+                &top,
+                &Prop::all(e.to.iter().map(|(k, u)| e.inv.at(u).eq(*k))),
+            ),
+            true,
+        ),
+        (
+            "to(inv(u)) = u",
+            valid(
+                &top,
+                &Prop::all(e.inv.iter().map(|(u, k)| e.to.at(k).eq(*u))),
+            ),
+            true,
+        ),
+        ("symm.to = inv", equiv(&e.symm().to, &e.inv), true),
+    ]);
+    let mut s = Solver::new();
+    s.add(Prop::all(e.to.values().map(|u| u.ge(0))));
+    assert_eq!(s.solve_all().over(&e.to).count(), 6); // 3! pattern
 }

@@ -17,13 +17,15 @@ pub trait Encodable: Debug + Copy + Eq + Hash + 'static {
 
 /// Cantor pairing, a bijection
 /// ℕ² → ℕ: π(p, q) = (p + q)(p + q + 1) / 2 + q
+#[allow(unused)]
 pub fn pair(p: usize, q: usize) -> usize {
     let w = p + q;
     w * (w + 1) / 2 + q
 }
 
-/// Inverse of [`pair`]: 
+/// Inverse of [`pair`]:
 /// w = ⌊(√(8z + 1) − 1) / 2⌋, t = w(w + 1) / 2, q = z − t, p = w − q.
+#[allow(unused)]
 pub fn unpair(z: usize) -> (usize, usize) {
     let w = ((8 * z + 1).isqrt() - 1) / 2;
     let t = w * (w + 1) / 2;

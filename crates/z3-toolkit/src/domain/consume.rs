@@ -1,7 +1,7 @@
 use z3::ast::{Ast, Bool};
 
 use crate::{
-    Arith, IntoSym, Operand, Prop, Sort, Term,
+    Arith, IntoSym, Operand, Prop, Set, Shape, Sort, Term,
     domain::{Finite, consume::sealed::Candidates},
 };
 
@@ -114,6 +114,26 @@ pub trait Quantify: Candidates {
             }
         }
         Prop::all(props)
+    }
+
+    /// Symbolic filter {x ∈ s | p(x)}
+    fn select<R: Into<Prop>>(&self, pred: impl Fn(Self::Elem) -> R) -> Set<Self::Elem>
+    where
+        Self::Elem: Shape + Ord,
+    {
+        let (keys, hits): (Vec<_>, Vec<_>) = self
+            .candidates()
+            .into_iter()
+            .map(|(e, cond)| {
+                let hit = pred(e.clone()).into();
+                let hit = match cond {
+                    Some(cond) => cond & hit,
+                    None => hit,
+                };
+                (e, Term::from_ast(hit.ast().clone()))
+            })
+            .unzip();
+        Set::from_parts(keys, hits)
     }
 }
 
