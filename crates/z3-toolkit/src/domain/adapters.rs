@@ -136,6 +136,9 @@ impl<D: Finite, E: Finite> Finite for Product<D, E> {
             .elems()
             .flat_map(move |x| rhs.clone().into_iter().map(move |y| (x.clone(), y)))
     }
+    fn columns(&self) -> <Self::Elem as Shape>::Columns {
+        (self.lhs.columns(), self.rhs.columns())
+    }
 }
 
 /// Off-diagonal pairs:
@@ -161,6 +164,9 @@ impl<D: Finite> Finite for OffDiag<D> {
             })
             .collect::<Vec<_>>()
             .into_iter()
+    }
+    fn columns(&self) -> <Self::Elem as Shape>::Columns {
+        (self.base.columns(), self.base.columns())
     }
 }
 

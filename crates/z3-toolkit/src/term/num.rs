@@ -285,6 +285,14 @@ impl From<i64> for Term<Q> {
     }
 }
 
+impl<T: Arith> Term<T> {
+    /// Absolute value: |x| = ite(x ≥ 0, x, -x)
+    pub fn abs(&self) -> Self {
+        let zero = Term::from_ast(T::from_i64(0));
+        self.ge(zero).ite(self.clone(), -self.clone())
+    }
+}
+
 impl Term<i64> {
     pub fn to_q(&self) -> Term<Q> {
         Term::from_ast(self.ast().to_real())
@@ -296,14 +304,22 @@ impl Term<i64> {
 }
 
 impl Term<Q> {
+    /// Floor; Z3 `to_int` is ⌊x⌋ = max{n ∈ ℤ | n ≤ x}
     pub fn floor(&self) -> Term<i64> {
         Term::from_ast(self.ast().to_int())
     }
 
+    /// Ceiling: ⌈x⌉ = −⌊−x⌋, since n ≤ −x < n + 1 ⟹ −n − 1 < x ≤ −n
     pub fn ceil(&self) -> Term<i64> {
         -(-self.clone()).floor()
     }
 
+    /// Rouding toward zero: trunc(x) = ite(x ≥ 0, ⌊x⌋, ⌈x⌉)
+    pub fn trunc(&self) -> Term<i64> {
+        self.ge(0).ite(self.floor(), self.ceil())
+    }
+
+    /// Whether x ∈ ℤ
     pub fn is_int(&self) -> Prop {
         Prop::from_ast(self.ast().is_int())
     }

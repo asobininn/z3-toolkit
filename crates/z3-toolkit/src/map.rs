@@ -99,7 +99,7 @@ impl<K: Shape + Ord, V> Map<K, V> {
     }
 }
 
-impl<K: Shape + Ord, V> Index<K> for Map<K, V> {
+impl<K: Sort + Ord, V> Index<K> for Map<K, V> {
     type Output = V;
     fn index(&self, key: K) -> &Self::Output {
         self.get(&key)
@@ -107,7 +107,7 @@ impl<K: Shape + Ord, V> Index<K> for Map<K, V> {
     }
 }
 
-impl<K: Shape + Sort, V: Symbolic> Map<K, V> {
+impl<K: Sort + Ord, V: Symbolic> Map<K, V> {
     /// Lookup by a symbolic key : m(t) = ite(t=k₁, v₁, ite(t=k₂, v₂, ... vₙ)), assuming t ∈ D
     pub fn at(&self, key: &Term<K>) -> V {
         let mut entries = self.iter().rev();
@@ -145,7 +145,7 @@ impl<K: Shape + Ord, V: Symbolic> Symbolic for Map<K, V> {
 }
 
 /// `f >> g` = g ∘ f
-impl<A: Shape + Ord, B: Sort + Shape + Ord, C: Symbolic> Shr<Map<B, C>> for Map<A, Term<B>> {
+impl<A: Sort + Ord, B: Sort + Ord, C: Symbolic> Shr<Map<B, C>> for Map<A, Term<B>> {
     type Output = Map<A, C>;
     fn shr(self, g: Map<B, C>) -> Self::Output {
         self.map_vals(|_, b| g.at(b))
@@ -153,7 +153,7 @@ impl<A: Shape + Ord, B: Sort + Shape + Ord, C: Symbolic> Shr<Map<B, C>> for Map<
 }
 
 /// `g << f` = g ∘ f
-impl<A: Shape + Ord, B: Sort + Shape + Ord, C: Symbolic> Shl<Map<A, Term<B>>> for Map<B, C> {
+impl<A: Sort + Ord, B: Sort + Ord, C: Symbolic> Shl<Map<A, Term<B>>> for Map<B, C> {
     type Output = Map<A, C>;
     #[allow(clippy::suspicious_arithmetic_impl)]
     fn shl(self, f: Map<A, Term<B>>) -> Self::Output {

@@ -73,7 +73,7 @@ impl<T: Shape + Ord> Set<T> {
     }
 }
 
-impl<T: Sort + Shape> Set<T> {
+impl<T: Sort + Ord> Set<T> {
     pub fn contains_term(&self, x: &Term<T>) -> Prop {
         self.map.at(x).into()
     }

@@ -25,6 +25,7 @@ pub fn is_var(ast: &impl Ast) -> bool {
 }
 
 pub(crate) fn declare<T: Clone + 'static>(var: &impl Ast, membership: Bool, elems: Option<Vec<T>>) {
+    assert!(is_var(var));
     let key = Dynamic::from_ast(var);
     let name = var.decl().name();
     TABLE.with_borrow_mut(|table| match table.get(&key) {
