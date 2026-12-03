@@ -4,7 +4,9 @@ mod set;
 mod solver;
 mod term;
 
-pub use domain::{AllDomain, Dom, Domain, Finite, IntoDomain, N, Quantify, Z, contains_by_elems};
+pub use domain::{
+    AllDomain, Bool, Dom, Domain, Finite, Int, IntoDomain, Nat, Quantify, Rat, contains_by_elems,
+};
 pub use map::{Equiv, Map};
 pub use set::Set;
 pub use solver::{
@@ -17,8 +19,8 @@ pub use term::{
 
 pub mod prelude {
     pub use crate::{
-        AllDomain, Check, Dom, Domain, Encodable, Equiv, Failure, Finite, IntoDomain, IntoSym,
-        IntoTerm, Map, Model, N, Prop, Q, Quantify, Set, Solver, Sym, Symbolic, Term, Z, differs,
-        equiv, valid,
+        AllDomain, Bool, Check, Dom, Domain, Encodable, Equiv, Failure, Finite, Int, IntoDomain,
+        IntoSym, IntoTerm, Map, Model, Nat, Prop, Q, Quantify, Rat, Set, Solver, Sym, Symbolic,
+        Term, differs, equiv, valid,
     };
 }

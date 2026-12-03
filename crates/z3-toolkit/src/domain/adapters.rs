@@ -113,6 +113,10 @@ impl<E: Encodable> Finite for All<E> {
         });
         all.into_iter()
     }
+
+    fn listing(&self) -> Option<<Self::Elem as Shape>::Columns> {
+        E::all_values()
+    }
 }
 
 /// Product:

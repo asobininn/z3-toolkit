@@ -80,9 +80,11 @@ impl Encodable for Port {
     fn encode(self) -> usize {
         self.0
     }
-
     fn decode(n: usize) -> Option<Self> {
         Some(Self(n))
+    }
+    fn surjective() -> bool {
+        true
     }
 }
 
@@ -229,8 +231,8 @@ fn encodable() {
             }),
         ],
     );
-    let h = Term::<Hand>::unbounded("h");
-    let port = Term::<Port>::unbounded("port");
+    let h = Hand::all().fresh("h");
+    let port = Port::all().fresh("port");
     let rows: Vec<(&str, Check, bool)> = vec![
         (
             "0 ≤ encode(h) < 3",
@@ -254,7 +256,7 @@ fn encodable() {
     for (name, check, expected) in rows {
         assert_eq!(check.holds(), expected, "{name}");
     }
-    // encode(port) = 5 ⟹ port = Port(5)
+    // encode(port) = 5 ⇒ port = Port(5)
     let mut s = Solver::new();
     s.add(port.encode().eq(5));
     assert_eq!(s.solve().unwrap().get(&port).unwrap(), Port(5));
@@ -488,4 +490,69 @@ fn bijection() {
     let mut s = Solver::new();
     s.add(Prop::all(e.to.values().map(|u| u.ge(0))));
     assert_eq!(s.solve_all().over(&e.to).count(), 6); // 3! pattern
+}
+
+#[test]
+fn infinite() {
+    let top = Prop::from(true);
+    let z = Int.domain().fresh("z");
+    let n = Nat.domain().fresh("n");
+    let x = Rat.domain().fresh("x");
+    assert_rows(vec![
+        ("0 ≤ n", valid(&top, &n.ge(0)), true),
+        ("0 ≤ z", valid(&top, &z.ge(0)), false),
+        (
+            "z < n + 1 → z ≤ n",
+            valid(&z.clone().lt(n.clone() + 1), &z.le(&n)),
+            true,
+        ),
+    ]);
+    let mut s = Solver::new();
+    s.add(n.le(2));
+    assert_eq!(s.solve_all().over(&n).count(), 3);
+    let mut s = Solver::new();
+    s.add((x.clone() / 2).eq(Q::from(3)));
+    assert_eq!(s.solve().unwrap().get(&x).unwrap(), Q::from(6));
+}
+
+#[test]
+#[should_panic(expected = "cannot be split into case")]
+fn infinite_has_no_cases() {
+    let z = Int.domain().fresh("z");
+    let _ = z.by_cases(|v| v);
+}
+
+#[test]
+fn truth() {
+    let top = Prop::from(true);
+    let bools = Bool.domain();
+    assert_rows(vec![
+        (
+            "∀ p q. ¬(p ∧ q) ⇔ ¬p ∨ ¬q",
+            valid(
+                &top,
+                &bools.power::<2>().forall(|[p, q]| !(p && q) == (!p || !q)),
+            ),
+            true,
+        ),
+        ("∀ p. p", valid(&top, &bools.forall(|p| p)), false),
+    ]);
+}
+
+#[test]
+fn listing() {
+    let top = Prop::from(true);
+    let digits = (1..=3).domain();
+    let x = digits.fresh("x");
+    let y = digits.fresh("y");
+    assert!(valid(&top, &x.by_cases(|v| v * 2).eq(x.clone() * 2)).holds());
+
+    let ports = Hand::all().fresh_map("ports", &Port::all());
+    let ints = Hand::all().fresh_map("ints", &Int.domain());
+    assert!(valid(&top, &ports[Hand::Rock].encode().ge(0)).holds());
+    assert!(!valid(&top, &ints[Hand::Rock].ge(0)).holds());
+
+    let mut s = Solver::new();
+    s.add(x.eq(1));
+    assert_eq!(s.solve_all().over(&(x, y)).take(10).count(), 3);
 }

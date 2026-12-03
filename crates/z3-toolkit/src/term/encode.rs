@@ -9,6 +9,11 @@ pub trait Encodable: Debug + Copy + Eq + Hash + 'static {
         None
     }
 
+    /// Whether `encode` is onto its codomain (0..n or ℕ)
+    fn surjective() -> bool {
+        Self::count().is_some()
+    }
+
     fn all_values() -> Option<Vec<Self>> {
         let n = Self::count()?;
         Some((0..n).map(|i| Self::decode(i).expect("The `decode` method of a closed type returns a `Some` in the range 0..count")).collect())

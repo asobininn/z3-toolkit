@@ -6,7 +6,7 @@ use std::{
 use crate::{
     Equiv, Map, Prop, Set, Shape, Sort, Sym, Term,
     domain::{
-        Distinct, Domain, Elems, Finite, Increasing, IntoDomain, OffDiag, Power, Product,
+        Declare, Distinct, Domain, Elems, Finite, Increasing, IntoDomain, OffDiag, Power, Product,
         auto_names, single_name, split_names,
     },
 };
@@ -44,6 +44,9 @@ impl<D: Finite> Finite for Dom<D> {
     fn columns(&self) -> <Self::Elem as Shape>::Columns {
         self.0.columns()
     }
+    fn listing(&self) -> Option<<Self::Elem as Shape>::Columns> {
+        self.0.listing()
+    }
 }
 
 impl<D: Domain + Clone> IntoDomain for &D {
@@ -53,7 +56,7 @@ impl<D: Domain + Clone> IntoDomain for &D {
     }
 }
 
-impl<D: Finite> Dom<D> {
+impl<D: Declare> Dom<D> {
     pub fn fresh(&self, names: &str) -> Sym<D::Elem> {
         let names = split_names(names);
         let arity = D::Elem::arity();
@@ -62,30 +65,36 @@ impl<D: Finite> Dom<D> {
             "The number of names {} does not match the number of variables {arity}: {names:?}",
             names.len()
         );
-        self.fresh_with(&names, &self.0.columns())
+        self.fresh_with(&names, self.0.listing().as_ref())
     }
 
     pub fn fresh_n(&self, name: &str, n: usize) -> Vec<Sym<D::Elem>> {
         let name = single_name(name);
-        let columns = self.0.columns();
+        let listing = self.0.listing();
         (0..n)
             .map(|i| {
                 let names = auto_names(&format!("{name}{i}"), D::Elem::arity());
                 self.fresh_with(
                     &names.iter().map(String::as_str).collect::<Vec<_>>(),
-                    &columns,
+                    listing.as_ref(),
                 )
             })
             .collect()
     }
 
-    fn fresh_with(&self, names: &[&str], columns: &<D::Elem as Shape>::Columns) -> Sym<D::Elem> {
+    fn fresh_with(
+        &self,
+        names: &[&str],
+        columns: Option<&<D::Elem as Shape>::Columns>,
+    ) -> Sym<D::Elem> {
         let sym = D::Elem::new_sym(names);
         let membership = self.0.contains(&sym);
         D::Elem::declare(&sym, membership.ast(), columns);
         sym
     }
+}
 
+impl<D: Finite> Dom<D> {
     pub fn fresh_set(&self, name: &str) -> Set<D::Elem>
     where
         D::Elem: Ord,
@@ -99,12 +108,12 @@ impl<D: Finite> Dom<D> {
         Set::from_parts(keys, hits)
     }
 
-    pub fn fresh_map<V: Finite>(&self, name: &str, values: &Dom<V>) -> Map<D::Elem, Sym<V::Elem>>
+    pub fn fresh_map<V: Declare>(&self, name: &str, values: &Dom<V>) -> Map<D::Elem, Sym<V::Elem>>
     where
         D::Elem: Ord,
     {
         let name = single_name(name);
-        let columns = values.0.columns();
+        let listing = values.0.listing();
         let keys: Vec<D::Elem> = self.0.elems().collect();
         let vals = keys
             .iter()
@@ -112,7 +121,7 @@ impl<D: Finite> Dom<D> {
                 let names = auto_names(&format!("{name}[{k:?}]"), V::Elem::arity());
                 values.fresh_with(
                     &names.iter().map(String::as_str).collect::<Vec<_>>(),
-                    &columns,
+                    listing.as_ref(),
                 )
             })
             .collect();
@@ -239,11 +248,11 @@ impl<A: Sort + Ord, D: Finite<Elem = A>> Dom<D> {
         let (to_columns, inv_columns) = (other.0.columns(), self.0.columns());
         for x in &to {
             let range = other.0.contains(x) & channel.clone();
-            B::declare(x, range.ast(), &to_columns);
+            B::declare(x, range.ast(), Some(&to_columns));
         }
         for x in &inv {
             let range = self.0.contains(x) & channel.clone();
-            A::declare(x, range.ast(), &inv_columns);
+            A::declare(x, range.ast(), Some(&inv_columns));
         }
         Equiv {
             to: Map::from_parts(keys, to),

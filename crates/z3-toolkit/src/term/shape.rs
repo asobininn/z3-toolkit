@@ -18,7 +18,7 @@ pub trait Shape: Clone + PartialEq + Debug + 'static {
     fn arity() -> usize;
     fn new_sym(names: &[&str]) -> Self::Sym;
     fn columns(elems: &[Self]) -> Self::Columns;
-    fn declare(sym: &Self::Sym, membership: &Bool, columns: &Self::Columns);
+    fn declare(sym: &Self::Sym, membership: &Bool, columns: Option<&Self::Columns>);
 
     fn contains_elems(x: &Self::Sym, elems: &[Self]) -> Prop {
         Prop::any(elems.iter().map(|e| x.sym_eq(&e.lit())))
@@ -56,12 +56,12 @@ impl<T: Sort + PartialEq> Shape for T {
             unique
         })
     }
-    fn declare(sym: &Self::Sym, membership: &Bool, columns: &Self::Columns) {
+    fn declare(sym: &Self::Sym, membership: &Bool, columns: Option<&Self::Columns>) {
         let range = match T::intrinsic(sym.ast()) {
             Some(intrinsic) => Bool::and(&[&intrinsic, membership]),
             None => membership.clone(),
         };
-        registry::declare::<T>(sym.ast(), range.simplify(), Some(columns.clone()));
+        registry::declare::<T>(sym.ast(), range.simplify(), columns.cloned());
     }
     fn contains_elems(x: &Self::Sym, elems: &[Self]) -> Prop {
         T::contains_elems(x, elems)
@@ -87,9 +87,9 @@ impl<T: Shape, const N: usize> Shape for [T; N] {
     fn columns(elems: &[Self]) -> Self::Columns {
         from_fn(|i| T::columns(&elems.iter().map(|e| e[i].clone()).collect::<Vec<T>>()))
     }
-    fn declare(sym: &Self::Sym, membership: &Bool, columns: &Self::Columns) {
-        for (s, c) in sym.iter().zip(columns) {
-            T::declare(s, membership, c);
+    fn declare(sym: &Self::Sym, membership: &Bool, columns: Option<&Self::Columns>) {
+        for (i, s) in sym.iter().enumerate() {
+            T::declare(s, membership, columns.map(|c| &c[i]));
         }
     }
 }
@@ -118,8 +118,8 @@ macro_rules! tuple_shape {
             fn columns(elems: &[Self]) -> Self::Columns {
                 ($($S::columns(&elems.iter().map(|e| e.$i.clone()).collect::<Vec<_>>()),)+)
             }
-            fn declare(sym: &Self::Sym, membership: &Bool, columns: &Self::Columns) {
-                $($S::declare(&sym.$i, membership, &columns.$i);)+
+            fn declare(sym: &Self::Sym, membership: &Bool, columns: Option<&Self::Columns>) {
+                $($S::declare(&sym.$i, membership, columns.map(|c| &c.$i));)+
             }
         }
     };

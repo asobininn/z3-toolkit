@@ -214,6 +214,10 @@ impl<E: Encodable> Sort for E {
     fn cases(x: &Term<Self>) -> Vec<Self> {
         Self::all_values().unwrap_or_else(|| registry_cases(x))
     }
+
+    fn whole_type_exact() -> bool {
+        E::surjective()
+    }
 }
 
 impl<E: Encodable> Ordered for E {

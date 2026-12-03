@@ -62,11 +62,15 @@ pub trait Sort: Clone + Debug + 'static {
     fn cases(x: &Term<Self>) -> Vec<Self> {
         registry_cases(x)
     }
+
+    fn whole_type_exact() -> bool {
+        true
+    }
 }
 
 pub(crate) fn registry_cases<T: Sort>(x: &Term<T>) -> Vec<T> {
     registry::elems::<T>(&Dynamic::from_ast(x.ast())).unwrap_or_else(|| {
-        panic!("`{x}` is not a variable created from a domain containing a list of elements")
+        panic!("`{x}` has no list of elements (it was not created from a finite domain), so it cannot be split into cases")
     })
 }
 
@@ -119,7 +123,13 @@ impl<T: Sort> Term<T> {
         Term::from_ast(value.lit())
     }
 
+    #[doc(hidden)]
     pub fn unbounded(name: &str) -> Self {
+        assert!(
+            T::whole_type_exact(),
+            "`{}` is not surjective, so its whole range cannot be stated; create `{name}` from a finite domain",
+            std::any::type_name::<T>()
+        );
         let ast = T::new_const(name);
         let membership = T::intrinsic(&ast).unwrap_or_else(|| Bool::from_bool(true));
         registry::declare::<T>(&ast, membership, None);
