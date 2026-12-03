@@ -232,12 +232,15 @@ fn real(num: i64, den: i64) -> Real {
     Real::from_rational(num, den)
 }
 
+/// `Some((lo, hi))` iff the distinct values are exactly {lo, ..., hi}
 fn interval(elems: &[i64]) -> Option<(i64, i64)> {
     let mut sorted = elems.to_vec();
     sorted.sort_unstable();
     sorted.dedup();
     let (&lo, &hi) = (sorted.first()?, sorted.last()?);
-    (hi - lo + 1 == sorted.len() as i64).then_some((lo, hi))
+    // computed in i128 to avoid overflow
+    //(hi - lo + 1 == sorted.len() as i64).then_some((lo, hi))
+    (hi as i128 - lo as i128 + 1 == sorted.len() as i128).then_some((lo, hi))
 }
 
 impl IntoTerm<bool> for bool {
