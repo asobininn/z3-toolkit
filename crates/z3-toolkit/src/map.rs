@@ -81,7 +81,7 @@ impl<K: Shape + Ord, V> Map<K, V> {
     pub(crate) fn same_keys<W>(&self, other: &Map<K, W>) {
         assert!(
             self.keys().eq(other.keys()),
-            "Tables with different keys can' be compared."
+            "Tables with different keys can't be compared."
         );
     }
 

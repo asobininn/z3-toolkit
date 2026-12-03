@@ -35,7 +35,7 @@ impl Display for TermError {
         use TermError::*;
         match self {
             Undetermined(err) => write!(f, "The value hasn't been set yet: {err}"),
-            Overflow(err) => write!(f, "The number of items exceeds the i32 limit: {err}"),
+            Overflow(err) => write!(f, "The number of items exceeds the i64 limit: {err}"),
             Irrational(err) => write!(f, "Can't be expressed as a rational number: {err}"),
             OutOfDomain(err) => write!(f, "Out of Domain: {err}"),
         }
@@ -60,11 +60,11 @@ pub trait Sort: Clone + Debug + 'static {
     }
 
     fn cases(x: &Term<Self>) -> Vec<Self> {
-        registory_cases(x)
+        registry_cases(x)
     }
 }
 
-pub(crate) fn registory_cases<T: Sort>(x: &Term<T>) -> Vec<T> {
+pub(crate) fn registry_cases<T: Sort>(x: &Term<T>) -> Vec<T> {
     registry::elems::<T>(&Dynamic::from_ast(x.ast())).unwrap_or_else(|| {
         panic!("`{x}` is not a variable created from a domain containing a list of elements")
     })

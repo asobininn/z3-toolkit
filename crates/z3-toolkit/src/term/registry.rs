@@ -36,7 +36,7 @@ pub(crate) fn declare<T: Clone + 'static>(var: &impl Ast, membership: Bool, elem
             );
             assert!(
                 entry.membership.ast_eq(&membership),
-                "The variable `{name}` has already been declared in another scope: {} and {}",
+                "The variable `{name}` has already been with a different domain: {} and {}",
                 entry.membership,
                 membership
             );

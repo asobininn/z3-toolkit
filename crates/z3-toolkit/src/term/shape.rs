@@ -50,7 +50,7 @@ impl<T: Sort + PartialEq> Shape for T {
     }
     fn columns(elems: &[Self]) -> Self::Columns {
         elems.iter().fold(Vec::new(), |mut unique, e| {
-            if unique.contains(e) {
+            if !unique.contains(e) {
                 unique.push(e.clone());
             }
             unique

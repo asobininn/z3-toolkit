@@ -80,20 +80,21 @@ impl Solver {
     }
 
     fn background(&mut self, ast: &Bool) -> Vec<Bool> {
+        self.close(registry::consts(ast))
+    }
+
+    fn close(&mut self, seeds: Vec<Dynamic>) -> Vec<Bool> {
         let mut out = Vec::new();
-        let mut stack = vec![ast.clone()];
-        while let Some(node) = stack.pop() {
-            for var in registry::consts(&node) {
-                let range = registry::membership(&var);
-                if !self.vars.insert(var) {
-                    continue;
-                }
-                if let Some(range) = range
-                    && range.as_bool() != Some(true)
-                {
-                    stack.push(range.clone());
-                    out.push(range);
-                }
+        let mut work = seeds;
+        while let Some(var) = work.pop() {
+            if !self.vars.insert(var.clone()) {
+                continue;
+            }
+            if let Some(range) = registry::membership(&var)
+                && range.as_bool() != Some(true)
+            {
+                work.extend(registry::consts(&range));
+                out.push(range);
             }
         }
         out
@@ -150,7 +151,11 @@ impl SolveAll {
     pub fn over<S: Symbolic>(mut self, value: &S) -> SolveAll {
         let mut atoms = Vec::new();
         value.atoms(&mut atoms);
-        self.over = Some(atoms);
+        self.over = Some(atoms.clone());
+        let seeds = atoms.iter().flat_map(registry::consts).collect();
+        for range in self.solver.close(seeds) {
+            self.solver.inner.assert(&range);
+        }
         self
     }
 }

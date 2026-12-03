@@ -6,7 +6,7 @@ use crate::{
 
 #[derive(Debug)]
 pub enum Check {
-    /// The goal follow fromthe premise: P ⊨ G
+    /// The goal follow from the premise: P ⊨ G
     Holds,
     /// A counterexample m ⊨ R ∧ P ∧ ¬G
     Counterexample(Model),

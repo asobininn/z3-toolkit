@@ -5,7 +5,7 @@ use z3::ast::{Bool, Int, Real};
 
 use crate::{
     Encodable,
-    term::{IntoTerm, Ordered, Sort, Term, TermError, prop::Prop, registory_cases},
+    term::{IntoTerm, Ordered, Sort, Term, TermError, prop::Prop, registry_cases},
 };
 
 /// Rational number (ℚ)
@@ -45,7 +45,7 @@ impl Display for Q {
     }
 }
 
-/// Sorts with arithmetic operatos (ℤ and ℚ)
+/// Sorts with arithmetic operators (ℤ and ℚ)
 pub trait Arith: Ordered {
     fn from_i64(value: i64) -> Self::Ast;
     fn add(lhs: &Self::Ast, rhs: &Self::Ast) -> Self::Ast;
@@ -182,7 +182,7 @@ impl<E: Encodable> Sort for E {
 
     fn lit(&self) -> Self::Ast {
         Int::from_i64(
-            i64::try_from(self.encode()).expect("The number of items exceeds the i32 limit"),
+            i64::try_from(self.encode()).expect("The number of items exceeds the i64 limit"),
         )
     }
 
@@ -212,7 +212,7 @@ impl<E: Encodable> Sort for E {
     }
 
     fn cases(x: &Term<Self>) -> Vec<Self> {
-        Self::all_values().unwrap_or_else(|| registory_cases(x))
+        Self::all_values().unwrap_or_else(|| registry_cases(x))
     }
 }
 
