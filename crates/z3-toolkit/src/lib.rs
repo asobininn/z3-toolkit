@@ -1,4 +1,9 @@
+extern crate self as z3_toolkit;
+
+#[doc(hidden)]
+pub mod __private;
 mod domain;
+mod macros;
 mod map;
 mod set;
 mod solver;
@@ -21,6 +26,6 @@ pub mod prelude {
     pub use crate::{
         AllDomain, Bool, Check, Dom, Domain, Encodable, Equiv, Failure, Finite, Int, IntoDomain,
         IntoSym, IntoTerm, Map, Model, Nat, Prop, Q, Quantify, Rat, Set, Solver, Sym, Symbolic,
-        Term, differs, equiv, valid,
+        Term, constraints, differs, equiv, prop, valid,
     };
 }
