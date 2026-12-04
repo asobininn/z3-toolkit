@@ -10,7 +10,8 @@ mod solver;
 mod term;
 
 pub use domain::{
-    AllDomain, Bool, Dom, Domain, Finite, Int, IntoDomain, Nat, Quantify, Rat, contains_by_elems,
+    AllDomain, Bool, Dom, Domain, Elems, Finite, Int, IntoDomain, Nat, Quantify, Rat,
+    contains_by_elems,
 };
 pub use map::{Equiv, Map};
 pub use set::Set;
@@ -21,6 +22,7 @@ pub use term::{
     Arith, Encodable, IntoSym, IntoTerm, Join, Operand, Ordered, Prop, Q, Shape, Sort, Sym,
     Symbolic, Term, TermError,
 };
+pub use z3_toolkit_derive::Encodable;
 
 pub mod prelude {
     pub use crate::{

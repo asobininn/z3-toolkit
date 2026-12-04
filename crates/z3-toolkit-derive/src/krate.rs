@@ -8,9 +8,11 @@ thread_local! {
     static CRATE_PATH: RefCell<Option<TokenStream>> = const {RefCell::new(None)};
 }
 
+#[allow(unused)]
 pub const KRATE: CreatePath = CreatePath;
 const LOCALS: [&str; 4] = ["__sink", "__src", "__e", "__v"];
 
+#[allow(unused)]
 pub struct CreatePath;
 impl ToTokens for CreatePath {
     fn to_tokens(&self, tokens: &mut TokenStream) {

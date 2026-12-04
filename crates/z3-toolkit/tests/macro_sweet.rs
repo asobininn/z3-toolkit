@@ -1,7 +1,87 @@
 use z3_toolkit::prelude::*;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Encodable)]
+struct Spl(usize);
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Encodable)]
+#[encodable(count = 4)]
+struct Slot(u8);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Encodable)]
+enum Port {
+    In(Spl),
+    Out(Spl, Slot),
+    Dorain,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Encodable)]
+struct Edge {
+    from: Spl,
+    to: Spl,
+}
+
+struct Layout {
+    splitters: usize,
+}
+impl Layout {
+    fn splitters(&self) -> Dom<z3_toolkit::Elems<Spl>> {
+        (0..self.splitters).map(Spl).collect()
+    }
+    fn ports(&self) -> Dom<z3_toolkit::Elems<Port>> {
+        let spl = self.splitters();
+        let slots = Slot::all();
+        let mut ports: Vec<Port> = spl.iter().map(Port::In).collect();
+        ports.extend(
+            spl.iter()
+                .flat_map(|s| slots.iter().map(move |t| Port::Out(s, t))),
+        );
+        ports.push(Port::Dorain);
+        ports.into_iter().collect()
+    }
+}
+
 #[test]
-fn base() {
+fn first() {
     let x = Int.domain().fresh("x");
     prop!(x.eq(1));
+}
+
+#[test]
+fn numbered_types() -> Result<(), Failure> {
+    // decode ∘ encode = Some
+    assert_eq!((Port::count(), Edge::count()), (None, None));
+    for (p, q) in (0..6).flat_map(|p| (0..6).map(move |q| (p, q))) {
+        let edge = Edge {
+            from: Spl(p),
+            to: Spl(q),
+        };
+        assert_eq!(Edge::decode(edge.encode()), Some(edge));
+    }
+    for port in (Layout { splitters: 5 }).ports().iter() {
+        assert_eq!(Port::decode(port.encode()), Some(port));
+    }
+    let onto = [
+        ("Slot", Slot::surjective(), true),
+        ("Spl", Spl::surjective(), true),
+        ("Edge", Edge::surjective(), true),
+        ("Port", Port::surjective(), false),
+    ];
+    for (name, actual, expected) in onto {
+        assert_eq!(actual, expected, "{name}");
+    }
+    let edge = Edge::all().fresh("e");
+    assert!(valid(&Prop::from(true), &edge.encode().ge(0)).holds());
+    for n in [2, 3] {
+        let layout = Layout { splitters: n };
+        let mut s = Solver::new();
+        let p = layout.ports().fresh(&format!("p{n}"));
+        let spl = layout.splitters().fresh(&format!("s{n}"));
+        let cond = p.by_cases(|v| match v {
+            Port::Out(t, _) => spl.eq(t),
+            _ => Prop::from(false),
+        });
+        s.add(cond);
+        assert_eq!(s.solve_all().over(&(p, spl)).count(), n * 4);
+    }
+    Ok(())
 }

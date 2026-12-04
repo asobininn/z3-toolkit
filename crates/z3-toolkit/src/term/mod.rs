@@ -15,6 +15,8 @@ use std::{
 use z3::ast::{Ast, Bool, Dynamic};
 
 pub use encode::Encodable;
+#[doc(hidden)]
+pub use encode::{pair, unpair};
 pub use num::{Arith, Q};
 pub use ops::{Join, Operand};
 pub use prop::Prop;
