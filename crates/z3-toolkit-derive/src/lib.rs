@@ -3,9 +3,9 @@ use syn::{DeriveInput, parse_macro_input};
 
 mod constraints;
 mod derive;
+mod desugar;
 mod krate;
-mod prep;
-mod rewrite;
+mod lower;
 
 #[proc_macro_derive(Encodable, attributes(encodable))]
 pub fn derive_encodable(input: TokenStream) -> TokenStream {
@@ -18,7 +18,7 @@ pub fn derive_encodable(input: TokenStream) -> TokenStream {
 #[doc(hidden)]
 #[proc_macro]
 pub fn __prop(input: TokenStream) -> TokenStream {
-    krate::with_crate_path(input.into(), prep::prop_macro)
+    krate::with_crate_path(input.into(), desugar::prop_macro)
         .unwrap_or_else(syn::Error::into_compile_error)
         .into()
 }

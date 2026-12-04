@@ -85,3 +85,13 @@ fn numbered_types() -> Result<(), Failure> {
     }
     Ok(())
 }
+
+#[test]
+fn prop_identities() {
+    let truth = Prop::from(true);
+    let x = (0..9).domain().fresh("x");
+    let cases: Vec<(&str, Prop)> = vec![("first", prop!((x + x).eq(x * 2)))];
+    for (name, prop) in cases {
+        assert!(valid(&truth, &prop).holds(), "{name}: {prop}");
+    }
+}

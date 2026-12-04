@@ -1,0 +1,132 @@
+use syn::{Block, Expr, ExprPath, Stmt, UnOp, parse_quote_spanned, spanned::Spanned};
+
+pub fn value(expr: Expr) -> Expr {
+    match expr {
+        Expr::Path(path) if is_var(&path) => sym(Expr::Path(path)),
+        Expr::Field(mut field) => {
+            *field.base = inner(*field.base);
+            sym(Expr::Field(field))
+        }
+        expr => inner(expr),
+    }
+}
+
+pub fn inner(expr: Expr) -> Expr {
+    use Expr::*;
+    match expr {
+        Binary(mut binary) => {
+            *binary.left = value(*binary.left);
+            *binary.right = value(*binary.right);
+            Binary(binary)
+        }
+        Unary(mut unary) => {
+            if !matches!(unary.op, UnOp::Deref(_)) {
+                *unary.expr = value(*unary.expr);
+            }
+            Unary(unary)
+        }
+        Paren(mut paren) => {
+            *paren.expr = value(*paren.expr);
+            Paren(paren)
+        }
+        Group(mut group) => {
+            *group.expr = value(*group.expr);
+            Group(group)
+        }
+        Call(mut call) => {
+            call.args = call.args.into_iter().map(value).collect();
+            Call(call)
+        }
+        MethodCall(mut call) => {
+            *call.receiver = inner(*call.receiver);
+            call.args = call.args.into_iter().map(value).collect();
+            MethodCall(call)
+        }
+        Tuple(mut tuple) => {
+            tuple.elems = tuple.elems.into_iter().map(value).collect();
+            Tuple(tuple)
+        }
+        Array(mut array) => {
+            array.elems = array.elems.into_iter().map(value).collect();
+            Array(array)
+        }
+        Range(mut range) => {
+            range.start = range.start.map(|e| Box::new(value(*e)));
+            range.end = range.end.map(|e| Box::new(value(*e)));
+            Range(range)
+        }
+        Cast(mut cast) => {
+            *cast.expr = value(*cast.expr);
+            Cast(cast)
+        }
+        Struct(mut lit) => {
+            for field in &mut lit.fields {
+                field.expr = value(field.expr.clone());
+            }
+            Struct(lit)
+        }
+        Return(mut ret) => {
+            ret.expr = ret.expr.map(|e| Box::new(value(*e)));
+            Return(ret)
+        }
+        Break(mut brk) => {
+            brk.expr = brk.expr.map(|e| Box::new(value(*e)));
+            Break(brk)
+        }
+        Let(mut e) => {
+            *e.expr = inner(*e.expr);
+            Let(e)
+        }
+        expr => expr,
+    }
+}
+
+pub fn block_stmts(mut block: Block) -> Block {
+    for stmt in &mut block.stmts {
+        match stmt {
+            Stmt::Local(local) => {
+                if let Some(init) = &mut local.init {
+                    *init.expr = value((*init.expr).clone());
+                }
+            }
+            Stmt::Expr(expr, _) => *expr = value(expr.clone()),
+            Stmt::Item(_) | Stmt::Macro(_) => {}
+        }
+    }
+    block
+}
+
+/// 小文字で始まる1語のパスだけを葉とみなす
+fn is_var(path: &ExprPath) -> bool {
+    let p = &path.path;
+    if path.qself.is_some() || p.leading_colon.is_some() || p.segments.len() != 1 {
+        return false;
+    }
+    let seg = &p.segments[0];
+    let name = seg.ident.to_string();
+    seg.arguments.is_none()
+        && name != "self"
+        && name.starts_with(|c: char| c.is_lowercase() || c == '_')
+}
+
+/// 文のないブロック: `{e}` は `e` にする
+pub fn unblock(expr: Expr) -> Expr {
+    match expr {
+        Expr::Block(block) if block.label.is_none() && is_single(&block.block) => {
+            match block.block.stmts.into_iter().next() {
+                Some(Stmt::Expr(expr, None)) => expr,
+                _ => unreachable!(),
+            }
+        }
+        expr => expr,
+    }
+}
+
+fn is_single(block: &Block) -> bool {
+    matches!(block.stmts.as_slice(), [Stmt::Expr(_, None)])
+}
+
+fn sym(expr: Expr) -> Expr {
+    let span = expr.span();
+    parse_quote_spanned!(span=> (#expr).__sym())
+}
