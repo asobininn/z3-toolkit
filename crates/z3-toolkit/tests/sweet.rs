@@ -31,7 +31,7 @@ fn prop(t: &Term<bool>) -> Prop {
     Prop::from(t.clone())
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Hand {
     Rock,
     Scissors,
@@ -74,7 +74,7 @@ fn beats(p: &Term<Hand>, q: &Term<Hand>) -> Prop {
     ((q.encode() - p.encode()) % 3).eq(1)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Port(usize);
 impl Encodable for Port {
     fn encode(self) -> usize {
@@ -88,7 +88,7 @@ impl Encodable for Port {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Even(usize);
 impl Encodable for Even {
     fn encode(self) -> usize {

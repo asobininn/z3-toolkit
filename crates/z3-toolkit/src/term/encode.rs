@@ -1,7 +1,7 @@
-use std::{fmt::Debug, hash::Hash};
+use std::fmt::Debug;
 
 // (0..count())
-pub trait Encodable: Debug + Copy + Eq + Hash + 'static {
+pub trait Encodable: Debug + Copy + Eq + 'static {
     fn encode(self) -> usize;
     fn decode(n: usize) -> Option<Self>;
 

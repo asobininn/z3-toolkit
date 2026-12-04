@@ -1,20 +1,20 @@
 use z3_toolkit::prelude::*;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Encodable)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Encodable)]
 struct Spl(usize);
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Encodable)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Encodable)]
 #[encodable(count = 4)]
 struct Slot(u8);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Encodable)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Encodable)]
 enum Port {
     In(Spl),
     Out(Spl, Slot),
     Dorain,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Encodable)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Encodable)]
 struct Edge {
     from: Spl,
     to: Spl,
