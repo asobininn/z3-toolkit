@@ -1,4 +1,9 @@
-use syn::{Block, Expr, ExprPath, Stmt, UnOp, parse_quote_spanned, spanned::Spanned};
+use quote::quote_spanned;
+use syn::{
+    BinOp, Block, Expr, ExprBinary, ExprPath, Stmt, UnOp, parse_quote_spanned, spanned::Spanned,
+};
+
+use crate::krate::KRATE;
 
 pub fn value(expr: Expr) -> Expr {
     match expr {
@@ -14,11 +19,7 @@ pub fn value(expr: Expr) -> Expr {
 pub fn inner(expr: Expr) -> Expr {
     use Expr::*;
     match expr {
-        Binary(mut binary) => {
-            *binary.left = value(*binary.left);
-            *binary.right = value(*binary.right);
-            Binary(binary)
-        }
+        Binary(binary) => binary_expr(binary),
         Unary(mut unary) => {
             if !matches!(unary.op, UnOp::Deref(_)) {
                 *unary.expr = value(*unary.expr);
@@ -41,6 +42,14 @@ pub fn inner(expr: Expr) -> Expr {
             *call.receiver = inner(*call.receiver);
             call.args = call.args.into_iter().map(value).collect();
             MethodCall(call)
+        }
+        Block(mut block) => {
+            block.block = block_stmts(block.block);
+            Block(block)
+        }
+        Closure(mut closure) => {
+            *closure.body = value(*closure.body);
+            Closure(closure)
         }
         Tuple(mut tuple) => {
             tuple.elems = tuple.elems.into_iter().map(value).collect();
@@ -129,4 +138,25 @@ fn is_single(block: &Block) -> bool {
 fn sym(expr: Expr) -> Expr {
     let span = expr.span();
     parse_quote_spanned!(span=> (#expr).__sym())
+}
+
+fn binary_expr(mut binary: ExprBinary) -> Expr {
+    let span = binary.op.span();
+    let lhs = value(*binary.left);
+    let rhs = value(*binary.right);
+    let p = quote_spanned!(span=> #KRATE::__private);
+    use BinOp::*;
+    match binary.op {
+        Eq(_) => parse_quote_spanned!(span=> #p::__Eq::__eq(&(#lhs), &(#rhs))),
+        Ne(_) => parse_quote_spanned!(span=> !#p::__Eq::__eq(&(#lhs), &(#rhs))),
+        Lt(_) => parse_quote_spanned!(span=> #p::__Ord::__lt(&(#lhs), &(#rhs))),
+        Gt(_) => parse_quote_spanned!(span=> #p::__Ord::__lt(&(#rhs), &(#lhs))),
+        Le(_) => parse_quote_spanned!(span=> #p::__Ord::__le(&(#lhs), &(#rhs))),
+        Ge(_) => parse_quote_spanned!(span=> #p::__Ord::__le(&(#rhs), &(#lhs))),
+        _ => {
+            *binary.left = lhs;
+            *binary.right = rhs;
+            Expr::Binary(binary)
+        }
+    }
 }

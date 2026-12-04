@@ -1,6 +1,13 @@
 use z3_toolkit::prelude::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Encodable)]
+enum Hand {
+    Rock,
+    Scissors,
+    Paper,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Encodable)]
 struct Spl(usize);
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Encodable)]
@@ -90,7 +97,22 @@ fn numbered_types() -> Result<(), Failure> {
 fn prop_identities() {
     let truth = Prop::from(true);
     let x = (0..9).domain().fresh("x");
-    let cases: Vec<(&str, Prop)> = vec![("first", prop!((x + x).eq(x * 2)))];
+    let y = Rat.domain().fresh("y");
+    let h = Hand::all().fresh("h");
+    let cases: Vec<(&str, Prop)> = vec![
+        ("first", prop!((x + x).eq(x * 2))),
+        ("x = x", prop!(x == x)),
+        ("x ≠ 1 + x", prop!(x != x + 1)),
+        ("5 ≤ x ⇔ x ≥ 5", prop!((5 <= x).iff(x >= 5))),
+        ("x < y ⇔ y > x", prop!((x < x + 1).iff(x + 1 > x))),
+        ("host-side comp", prop!(1 < 2)),
+        (
+            "Rock = h ⇔ h = Rock",
+            prop!((Hand::Rock == h).iff(h == Hand::Rock)),
+        ),
+        ("rat < int", prop!((y < x).iff(x > y))),
+        ("int ≤ rat", prop!((x <= y).iff(y >= x))),
+    ];
     for (name, prop) in cases {
         assert!(valid(&truth, &prop).holds(), "{name}: {prop}");
     }

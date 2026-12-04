@@ -1,6 +1,6 @@
 #[doc(hidden)]
 pub use crate::term::{pair, unpair};
-use crate::{Encodable, IntoTerm, Map, Ordered, Prop, Q, Set, Shape, Sort, Symbolic, Term};
+use crate::{Encodable, Join, Map, Ordered, Prop, Q, Set, Shape, Sort, Symbolic, Term};
 #[doc(hidden)]
 pub use z3_toolkit_derive::{__constraints, __prop};
 
@@ -18,11 +18,51 @@ impl<T: Clone> ToSym for T {
 
 // ========================================
 
+/// Clones a leaf;
+pub trait Common<R: Sort>: Sort {
+    type Out: Sort;
+    fn lift_lhs(lhs: Term<Self>) -> Term<Self::Out>;
+    fn lift_rhs(rhs: Term<R>) -> Term<Self::Out>;
+}
+
+macro_rules! common_join {
+    ($($lhs:ty, $rhs:ty);*) => {
+        $(impl Common<$rhs> for $lhs {
+            type Out = <$lhs as Join<$rhs>>::Out;
+            fn lift_lhs(lhs: Term<$lhs>) -> Term<Self::Out> {
+                <$lhs as Join<$rhs>>::lift_lhs(lhs)
+            }
+            fn lift_rhs(rhs: Term<$rhs>) -> Term<Self::Out> {
+                <$lhs as Join<$rhs>>::lift_rhs(rhs)
+            }
+        })*
+    };
+}
+common_join!(i64, i64; i64, Q; Q, i64; Q, Q);
+
+impl Common<bool> for bool {
+    type Out = bool;
+    fn lift_lhs(lhs: Term<Self>) -> Term<Self::Out> {
+        lhs
+    }
+    fn lift_rhs(rhs: Term<bool>) -> Term<Self::Out> {
+        rhs
+    }
+}
+impl<E: Encodable> Common<E> for E {
+    type Out = E;
+    fn lift_lhs(lhs: Term<Self>) -> Term<Self::Out> {
+        lhs
+    }
+    fn lift_rhs(rhs: Term<E>) -> Term<Self::Out> {
+        rhs
+    }
+}
+
 pub trait __Eq<R> {
     type Output;
     fn __eq(&self, rhs: &R) -> Self::Output;
 }
-
 pub trait __Ord<R> {
     type Output;
     fn __lt(&self, rhs: &R) -> Self::Output;
@@ -31,116 +71,151 @@ pub trait __Ord<R> {
 
 impl<T: PartialEq> __Eq<T> for T {
     type Output = bool;
-    fn __eq(&self, rhs: &T) -> bool {
+    fn __eq(&self, rhs: &T) -> Self::Output {
         self == rhs
     }
 }
 impl<T: PartialOrd> __Ord<T> for T {
     type Output = bool;
-    fn __lt(&self, rhs: &T) -> bool {
+    fn __lt(&self, rhs: &T) -> Self::Output {
         self < rhs
     }
-    fn __le(&self, rhs: &T) -> bool {
+    fn __le(&self, rhs: &T) -> Self::Output {
         self <= rhs
     }
 }
 
-impl<T: Sort, R: IntoTerm<T> + Clone> __Eq<R> for Term<T> {
+impl<L: Common<R>, R: Sort> __Eq<Term<R>> for Term<L> {
     type Output = Prop;
-    fn __eq(&self, rhs: &R) -> Prop {
-        self.eq(rhs.clone())
+    fn __eq(&self, rhs: &Term<R>) -> Self::Output {
+        L::lift_lhs(self.clone()).eq(L::lift_rhs(rhs.clone()))
     }
 }
-impl<T: Ordered, R: IntoTerm<T> + Clone> __Ord<R> for Term<T> {
+impl<L: Common<R>, R: Sort> __Ord<Term<R>> for Term<L>
+where
+    L::Out: Ordered,
+{
     type Output = Prop;
-    fn __lt(&self, rhs: &R) -> Prop {
-        self.lt(rhs.clone())
+    fn __lt(&self, rhs: &Term<R>) -> Self::Output {
+        L::lift_lhs(self.clone()).lt(L::lift_rhs(rhs.clone()))
     }
-    fn __le(&self, rhs: &R) -> Prop {
-        self.le(rhs.clone())
+    fn __le(&self, rhs: &Term<R>) -> Self::Output {
+        L::lift_lhs(self.clone()).le(L::lift_rhs(rhs.clone()))
     }
 }
 
+macro_rules! with_literal {
+    ($($host:ty),*) => {
+        $(
+            impl<L: Common<$host>> __Eq<$host> for Term<L> {
+                type Output = Prop;
+                fn __eq(&self, rhs: &$host) -> Prop {
+                    self.__eq(&Term::lit(*rhs))
+                }
+            }
+            impl<R: Sort> __Eq<Term<R>> for $host
+            where
+                $host: Common<R>,
+            {
+                type Output = Prop;
+                fn __eq(&self, rhs: &Term<R>) -> Prop {
+                    Term::lit(*self).__eq(rhs)
+                }
+            }
+        )*
+    };
+}
+with_literal!(i64, Q, bool);
+
+macro_rules! with_literal_ord {
+    ($($host:ty),*) => {
+        $(
+            impl<L: Common<$host>> __Ord<$host> for Term<L>
+            where
+                L::Out: Ordered,
+            {
+                type Output = Prop;
+                fn __lt(&self, rhs: &$host) -> Prop {
+                    self.__lt(&Term::lit(*rhs))
+                }
+                fn __le(&self, rhs: &$host) -> Prop {
+                    self.__le(&Term::lit(*rhs))
+                }
+            }
+            impl<R: Sort> __Ord<Term<R>> for $host
+            where
+                $host: Common<R>,
+                <$host as Common<R>>::Out: Ordered,
+            {
+                type Output = Prop;
+                fn __lt(&self, rhs: &Term<R>) -> Prop {
+                    Term::lit(*self).__lt(rhs)
+                }
+                fn __le(&self, rhs: &Term<R>) -> Prop {
+                    Term::lit(*self).__le(rhs)
+                }
+            }
+        )*
+    };
+}
+with_literal_ord!(i64, Q);
+
+impl<E: Encodable> __Eq<E> for Term<E> {
+    type Output = Prop;
+    fn __eq(&self, rhs: &E) -> Self::Output {
+        self.eq(*rhs)
+    }
+}
 impl<E: Encodable> __Eq<Term<E>> for E {
     type Output = Prop;
-    fn __eq(&self, rhs: &Term<E>) -> Prop {
+    fn __eq(&self, rhs: &Term<E>) -> Self::Output {
         rhs.eq(*self)
+    }
+}
+impl<E: Encodable> __Ord<E> for Term<E> {
+    type Output = Prop;
+    fn __lt(&self, rhs: &E) -> Self::Output {
+        self.lt(*rhs)
+    }
+    fn __le(&self, rhs: &E) -> Self::Output {
+        self.le(*rhs)
     }
 }
 impl<E: Encodable> __Ord<Term<E>> for E {
     type Output = Prop;
-    fn __lt(&self, rhs: &Term<E>) -> Prop {
+    fn __lt(&self, rhs: &Term<E>) -> Self::Output {
         rhs.gt(*self)
     }
-    fn __le(&self, rhs: &Term<E>) -> Prop {
+    fn __le(&self, rhs: &Term<E>) -> Self::Output {
         rhs.ge(*self)
     }
 }
 
 impl __Eq<Prop> for Prop {
     type Output = Prop;
-    fn __eq(&self, rhs: &Prop) -> Prop {
+    fn __eq(&self, rhs: &Prop) -> Self::Output {
         self.iff(rhs)
     }
 }
 impl __Eq<bool> for Prop {
     type Output = Prop;
-    fn __eq(&self, rhs: &bool) -> Prop {
+    fn __eq(&self, rhs: &bool) -> Self::Output {
         self.iff(*rhs)
-    }
-}
-impl __Eq<Prop> for bool {
-    type Output = Prop;
-    fn __eq(&self, rhs: &Prop) -> Prop {
-        rhs.iff(*self)
     }
 }
 
 impl<K: Shape + Ord, V: Symbolic> __Eq<Map<K, V>> for Map<K, V> {
     type Output = Prop;
-    fn __eq(&self, rhs: &Map<K, V>) -> Prop {
+    fn __eq(&self, rhs: &Map<K, V>) -> Self::Output {
         self.sym_eq(rhs)
     }
 }
-
 impl<T: Shape + Ord> __Eq<Set<T>> for Set<T> {
     type Output = Prop;
-    fn __eq(&self, rhs: &Set<T>) -> Prop {
+    fn __eq(&self, rhs: &Set<T>) -> Self::Output {
         self.sym_eq(rhs)
     }
 }
-
-/// Comparisons with a host value on the left (`5 <= x`).
-macro_rules! host_lhs {
-    ($($host:ty => $sort:ty),*) => {
-        $(
-            impl __Eq<Term<$sort>> for $host {
-                type Output = Prop;
-                fn __eq(&self, rhs: &Term<$sort>) -> Prop {
-                    rhs.eq(*self)
-                }
-            }
-        )*
-    };
-}
-host_lhs!(i64 => i64, i64 => Q, Q => Q, bool => bool);
-
-macro_rules! host_lhs_ord {
-    ($($host:ty => $sort:ty),*) => {
-        $(
-            impl __Ord<Term<$sort>> for $host {
-                type Output = Prop;
-                fn __lt(&self, rhs: &Term<$sort>) -> Prop {
-                    rhs.gt(*self)
-                }
-                fn __le(&self, rhs: &Term<$sort>) -> Prop {
-                    rhs.ge(*self)
-                }
-            }
-        )*
-    };
-}
-host_lhs_ord!(i64 => i64, i64 => Q, Q => Q);
 
 // ========================================
 pub fn __prop(value: impl Into<Prop>) -> Prop {
