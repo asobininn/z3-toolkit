@@ -98,8 +98,11 @@ fn prop_identities() {
     let truth = Prop::from(true);
     let x = (0..9).domain().fresh("x");
     let y = Rat.domain().fresh("y");
+    let xs: Vec<Term<i64>> = (1..=3).domain().fresh_n("xs", 3);
+    let i = (0..3).domain().fresh("i");
     let [p, q] = Bool.domain().power::<2>().fresh("p q");
     let h = Hand::all().fresh("h");
+    let m = Hand::all().fresh_map("m", &(0..=2).domain());
     let cases: Vec<(&str, Prop)> = vec![
         ("first", prop!((x + x).eq(x * 2))),
         ("x = x", prop!(x == x)),
@@ -141,6 +144,15 @@ fn prop_identities() {
             ),
         ),
         ("host-side if", prop!(if 1 < 2 { x == x } else { false })),
+        ("host-side idx", prop!(xs[1] == xs[1])),
+        ("", prop!(xs[i] >= 1)),
+        ("", prop!(m[h] <= 2)),
+        (
+            "",
+            prop!(if h == Hand::Rock {
+                m[h] == m[Hand::Rock]
+            }),
+        ),
     ];
     for (name, prop) in cases {
         assert!(valid(&truth, &prop).holds(), "{name}: {prop}");

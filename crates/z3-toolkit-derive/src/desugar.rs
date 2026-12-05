@@ -8,7 +8,7 @@ use crate::{krate::KRATE, lower};
 pub fn uses() -> TokenStream {
     quote! {
         #[allow(unused_imports)]
-        use #KRATE::__private::{ToSym as _};
+        use #KRATE::__private::{ToSym as _, __Idx as _};
     }
 }
 

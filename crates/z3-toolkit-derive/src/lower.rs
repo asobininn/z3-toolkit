@@ -44,6 +44,11 @@ pub fn inner(expr: Expr) -> Expr {
             call.args = call.args.into_iter().map(value).collect();
             MethodCall(call)
         }
+        Index(index) => {
+            let span = index.bracket_token.span.join();
+            let (base, key) = (inner(*index.expr), inner(*index.index));
+            parse_quote_spanned!(span=> (#base).__idx(&(#key)))
+        }
         If(expr_if) => if_expr(expr_if),
         Block(mut block) => {
             block.block = block_stmts(block.block);

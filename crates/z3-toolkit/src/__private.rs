@@ -1,3 +1,5 @@
+use std::ops::Index;
+
 #[doc(hidden)]
 pub use crate::term::{pair, unpair};
 use crate::{Encodable, IntoSym, Join, Map, Ordered, Prop, Q, Set, Shape, Sort, Symbolic, Term};
@@ -327,4 +329,56 @@ impl __If for Term<bool> {
     ) -> T::Out {
         Prop::from(self).__if(on_true, on_false)
     }
+}
+
+// ========================================
+
+pub trait __Idx<I> {
+    type Output;
+    fn __idx(&self, i: &I) -> Self::Output;
+}
+
+impl<T: ?Sized + Index<I>, I: Clone> __Idx<I> for T
+where
+    T::Output: Clone + Sized,
+{
+    type Output = T::Output;
+    fn __idx(&self, i: &I) -> Self::Output {
+        self[i.clone()].clone()
+    }
+}
+impl<K: Sort + Ord, V: Symbolic> __Idx<Term<K>> for Map<K, V> {
+    type Output = V;
+    fn __idx(&self, i: &Term<K>) -> Self::Output {
+        self.at(i)
+    }
+}
+impl<S: IntoSym + Clone> __Idx<Term<i64>> for [S] {
+    type Output = S::Out;
+    fn __idx(&self, i: &Term<i64>) -> S::Out {
+        at_position(self, i)
+    }
+}
+impl<S: IntoSym + Clone> __Idx<Term<i64>> for Vec<S> {
+    type Output = S::Out;
+    fn __idx(&self, i: &Term<i64>) -> S::Out {
+        at_position(self, i)
+    }
+}
+impl<S: IntoSym + Clone, const N: usize> __Idx<Term<i64>> for [S; N] {
+    type Output = S::Out;
+    fn __idx(&self, i: &Term<i64>) -> S::Out {
+        at_position(self, i)
+    }
+}
+
+/// xs[i] = ite(i=0, x₀, ..., xₙ₋₁))
+fn at_position<S: IntoSym + Clone>(items: &[S], i: &Term<i64>) -> S::Out {
+    let (last, rest) = items.split_last().expect("Can't index an empty sequence");
+    rest.iter()
+        .enumerate()
+        .rev()
+        .fold(last.clone().into_sym(), |acc, (k, item)| {
+            S::Out::ite(i.eq(k as i64).ast(), &item.clone().into_sym(), &acc)
+        })
 }

@@ -7,7 +7,7 @@ use std::{
 
 use z3::ast::Dynamic;
 
-use crate::{Finite, IntoDomain, Prop, Shape, Sort, Symbolic, Term, TermError};
+use crate::{Finite, IntoDomain, IntoSym, Prop, Shape, Sort, Symbolic, Term, TermError};
 
 pub struct Map<K, V> {
     inner: Rc<BTreeMap<K, V>>,
@@ -49,7 +49,7 @@ impl<K: Shape, V> Map<K, V> {
     }
 }
 
-impl<K: Shape + Ord, V> Map<K, V> {
+impl<K: Shape + Ord, V: Symbolic> Map<K, V> {
     pub(crate) fn from_pairs(pairs: impl IntoIterator<Item = (K, V)>) -> Self {
         Self {
             inner: Rc::new(pairs.into_iter().collect()),
@@ -85,11 +85,15 @@ impl<K: Shape + Ord, V> Map<K, V> {
         );
     }
 
-    pub(crate) fn map_vals<U>(&self, f: impl Fn(&K, &V) -> U) -> Map<K, U> {
+    pub(crate) fn map_vals<U: Symbolic>(&self, f: impl Fn(&K, &V) -> U) -> Map<K, U> {
         Map::from_pairs(self.iter().map(|(k, v)| (k.clone(), f(k, v))))
     }
 
-    pub(crate) fn zip_with<W, U>(&self, other: &Map<K, W>, f: impl Fn(&V, &W) -> U) -> Map<K, U> {
+    pub(crate) fn zip_with<W, U: Symbolic>(
+        &self,
+        other: &Map<K, W>,
+        f: impl Fn(&V, &W) -> U,
+    ) -> Map<K, U> {
         self.same_keys(other);
         Map::from_pairs(
             self.iter()
@@ -99,7 +103,7 @@ impl<K: Shape + Ord, V> Map<K, V> {
     }
 }
 
-impl<K: Shape + Ord, V> Index<K> for Map<K, V> {
+impl<K: Shape + Ord, V: Symbolic> Index<K> for Map<K, V> {
     type Output = V;
     fn index(&self, key: K) -> &Self::Output {
         self.get(&key)
@@ -116,6 +120,13 @@ impl<K: Sort + Ord, V: Symbolic> Map<K, V> {
             let cond = key.eq(Term::lit(k.clone()));
             V::ite(cond.ast(), v, &acc)
         })
+    }
+}
+
+impl<K: Shape + Ord, V: Symbolic> IntoSym for Map<K, V> {
+    type Out = Map<K, V>;
+    fn into_sym(self) -> Self::Out {
+        self
     }
 }
 
