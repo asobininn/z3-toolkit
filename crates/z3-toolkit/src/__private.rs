@@ -1,6 +1,6 @@
 #[doc(hidden)]
 pub use crate::term::{pair, unpair};
-use crate::{Encodable, Join, Map, Ordered, Prop, Q, Set, Shape, Sort, Symbolic, Term};
+use crate::{Encodable, IntoSym, Join, Map, Ordered, Prop, Q, Set, Shape, Sort, Symbolic, Term};
 #[doc(hidden)]
 pub use z3_toolkit_derive::{__constraints, __prop};
 
@@ -14,6 +14,11 @@ impl<T: Clone> ToSym for T {
     fn __sym(&self) -> Self {
         self.clone()
     }
+}
+
+// ========================================
+pub fn __prop(value: impl Into<Prop>) -> Prop {
+    value.into()
 }
 
 // ========================================
@@ -284,6 +289,42 @@ macro_rules! sym_with_any {
 sym_with_any!(Prop, Term<bool>);
 
 // ========================================
-pub fn __prop(value: impl Into<Prop>) -> Prop {
-    value.into()
+pub trait __If {
+    fn __if<T: IntoSym, E: IntoSym<Out = T::Out>>(
+        self,
+        on_true: impl FnOnce() -> T,
+        on_false: impl FnOnce() -> E,
+    ) -> T::Out;
+}
+
+impl __If for bool {
+    fn __if<T: IntoSym, E: IntoSym<Out = T::Out>>(
+        self,
+        on_true: impl FnOnce() -> T,
+        on_false: impl FnOnce() -> E,
+    ) -> T::Out {
+        if self {
+            on_true().into_sym()
+        } else {
+            on_false().into_sym()
+        }
+    }
+}
+impl __If for Prop {
+    fn __if<T: IntoSym, E: IntoSym<Out = T::Out>>(
+        self,
+        on_true: impl FnOnce() -> T,
+        on_false: impl FnOnce() -> E,
+    ) -> T::Out {
+        T::Out::ite(self.ast(), &on_true().into_sym(), &on_false().into_sym())
+    }
+}
+impl __If for Term<bool> {
+    fn __if<T: IntoSym, E: IntoSym<Out = T::Out>>(
+        self,
+        on_true: impl FnOnce() -> T,
+        on_false: impl FnOnce() -> E,
+    ) -> T::Out {
+        Prop::from(self).__if(on_true, on_false)
+    }
 }

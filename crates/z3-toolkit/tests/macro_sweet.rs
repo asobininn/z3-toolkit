@@ -118,6 +118,29 @@ fn prop_identities() {
         ("⊤ ∧ p", prop!(true || x > 5)),
         ("p ∧ ⊤ ⟺ p", prop!((x > 5 && true) == (x > 5))),
         ("1 < 2 ∧ 2 < 3", prop!(1 < 2 && 2 < 3)),
+        (
+            "if c {p} else {q}",
+            prop!(if x > 5 { x >= 6 } else { x <= 5 }),
+        ),
+        (
+            "`if` statement without an `else` is equivalent to `c → p`",
+            prop!(if x > 5 {
+                x >= 6
+            }),
+        ),
+        (
+            "chain of `else if` stmts",
+            prop!(
+                (if x < 3 {
+                    0
+                } else if x < 6 {
+                    1
+                } else {
+                    2
+                }) <= 2
+            ),
+        ),
+        ("host-side if", prop!(if 1 < 2 { x == x } else { false })),
     ];
     for (name, prop) in cases {
         assert!(valid(&truth, &prop).holds(), "{name}: {prop}");

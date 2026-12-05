@@ -1,6 +1,7 @@
 use quote::quote_spanned;
 use syn::{
-    BinOp, Block, Expr, ExprBinary, ExprPath, Stmt, UnOp, parse_quote_spanned, spanned::Spanned,
+    BinOp, Block, Expr, ExprBinary, ExprBlock, ExprIf, ExprPath, Stmt, UnOp, parse_quote_spanned,
+    spanned::Spanned,
 };
 
 use crate::krate::KRATE;
@@ -43,6 +44,7 @@ pub fn inner(expr: Expr) -> Expr {
             call.args = call.args.into_iter().map(value).collect();
             MethodCall(call)
         }
+        If(expr_if) => if_expr(expr_if),
         Block(mut block) => {
             block.block = block_stmts(block.block);
             Block(block)
@@ -161,4 +163,37 @@ fn binary_expr(mut binary: ExprBinary) -> Expr {
             Expr::Binary(binary)
         }
     }
+}
+
+fn if_expr(mut expr_if: ExprIf) -> Expr {
+    let span = expr_if.if_token.span;
+    if matches!(*expr_if.cond, Expr::Let(_)) {
+        *expr_if.cond = inner(*expr_if.cond);
+        expr_if.then_branch = block_stmts(expr_if.then_branch);
+        if let Some((token, other)) = expr_if.else_branch.take() {
+            let other = match inner(*other) {
+                other @ (Expr::Block(_) | Expr::If(_)) => other,
+                other => parse_quote_spanned!(span=> { #other }),
+            };
+            expr_if.else_branch = Some((token, Box::new(other)));
+        }
+        return Expr::If(expr_if);
+    }
+    let cond = value(*expr_if.cond);
+    let then = unblock(Expr::Block(ExprBlock {
+        attrs: Vec::new(),
+        label: None,
+        block: block_stmts(expr_if.then_branch),
+    }));
+    // else がなければ true を補う
+    let other = match expr_if.else_branch {
+        Some((_, other)) => unblock(inner(*other)),
+        None => parse_quote_spanned!(span=> true),
+    };
+    let p = quote_spanned!(span=> #KRATE::__private);
+    parse_quote_spanned!(span=> #p::__If::__if(
+        #cond,
+        || #KRATE::IntoSym::into_sym(#then),
+        || #KRATE::IntoSym::into_sym(#other),
+    ))
 }
