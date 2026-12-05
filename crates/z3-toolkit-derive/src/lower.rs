@@ -153,6 +153,8 @@ fn binary_expr(mut binary: ExprBinary) -> Expr {
         Gt(_) => parse_quote_spanned!(span=> #p::__Ord::__lt(&(#rhs), &(#lhs))),
         Le(_) => parse_quote_spanned!(span=> #p::__Ord::__le(&(#lhs), &(#rhs))),
         Ge(_) => parse_quote_spanned!(span=> #p::__Ord::__le(&(#rhs), &(#lhs))),
+        And(_) => parse_quote_spanned!(span=> #p::__And::__and(#lhs, || #rhs)),
+        Or(_) => parse_quote_spanned!(span=> #p::__Or::__or(#lhs, || #rhs)),
         _ => {
             *binary.left = lhs;
             *binary.right = rhs;

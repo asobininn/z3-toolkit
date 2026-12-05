@@ -218,6 +218,72 @@ impl<T: Shape + Ord> __Eq<Set<T>> for Set<T> {
 }
 
 // ========================================
+
+// short-circuits on host `bool`s (the right side is a closure).
+
+pub trait __And<R> {
+    type Output;
+    fn __and(self, rhs: impl FnOnce() -> R) -> Self::Output;
+}
+pub trait __Or<R> {
+    type Output;
+    fn __or(self, rhs: impl FnOnce() -> R) -> Self::Output;
+}
+
+impl __And<bool> for bool {
+    type Output = bool;
+    fn __and(self, rhs: impl FnOnce() -> bool) -> Self::Output {
+        self && rhs()
+    }
+}
+impl __Or<bool> for bool {
+    type Output = bool;
+    fn __or(self, rhs: impl FnOnce() -> bool) -> Self::Output {
+        self && rhs()
+    }
+}
+
+macro_rules! bool_with_sym {
+    ($($rhs:ty),*) => {
+        $(
+            impl __And<$rhs> for bool {
+                type Output = Prop;
+                fn __and(self, rhs: impl FnOnce() -> $rhs) -> Prop {
+                    if self { rhs().into() } else { Prop::from(false) }
+                }
+            }
+            impl __Or<$rhs> for bool {
+                type Output = Prop;
+                fn __or(self, rhs: impl FnOnce() -> $rhs) -> Prop {
+                    if self { Prop::from(true) } else { rhs().into() }
+                }
+            }
+        )*
+    };
+}
+bool_with_sym!(Prop, Term<bool>);
+
+macro_rules! sym_with_any {
+    ($($lhs:ty),*) => {
+        $(
+            impl<R: Into<Prop>> __And<R> for $lhs {
+                type Output = Prop;
+                fn __and(self, rhs: impl FnOnce() -> R) -> Prop {
+                    Prop::from(self).and(rhs())
+                }
+            }
+            impl<R: Into<Prop>> __Or<R> for $lhs {
+                type Output = Prop;
+                fn __or(self, rhs: impl FnOnce() -> R) -> Prop {
+                    Prop::from(self).or(rhs())
+                }
+            }
+        )*
+    };
+}
+sym_with_any!(Prop, Term<bool>);
+
+// ========================================
 pub fn __prop(value: impl Into<Prop>) -> Prop {
     value.into()
 }

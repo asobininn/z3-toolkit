@@ -98,6 +98,7 @@ fn prop_identities() {
     let truth = Prop::from(true);
     let x = (0..9).domain().fresh("x");
     let y = Rat.domain().fresh("y");
+    let [p, q] = Bool.domain().power::<2>().fresh("p q");
     let h = Hand::all().fresh("h");
     let cases: Vec<(&str, Prop)> = vec![
         ("first", prop!((x + x).eq(x * 2))),
@@ -112,6 +113,11 @@ fn prop_identities() {
         ),
         ("rat < int", prop!((y < x).iff(x > y))),
         ("int ≤ rat", prop!((x <= y).iff(y >= x))),
+        ("x > 5 ∨ x ≤ 5", prop!(x > 5 || x <= 5)),
+        ("¬(p ∧ q) ⇔ ¬p ∧ ¬q", prop!(!(p && q) == (!p || !q))),
+        ("⊤ ∧ p", prop!(true || x > 5)),
+        ("p ∧ ⊤ ⟺ p", prop!((x > 5 && true) == (x > 5))),
+        ("1 < 2 ∧ 2 < 3", prop!(1 < 2 && 2 < 3)),
     ];
     for (name, prop) in cases {
         assert!(valid(&truth, &prop).holds(), "{name}: {prop}");
