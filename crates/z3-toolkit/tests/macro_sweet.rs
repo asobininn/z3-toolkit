@@ -232,6 +232,19 @@ fn prop_identities() {
             "condition in an if stmt",
             prop!(if x in 0..=4 { x < 5 } else { x >= 5 }),
         ),
+        ("Σ_{i=1}^{4} i = 10", prop!(sum(i in 1..=4) { i } == 10)),
+        (
+            "Σ_{i=1}^{3} Σ_{j=1}^{i} 1 = 6",
+            prop!(sum(i in 1..=3, j in 1..=i) { 1 } == 6),
+        ),
+        (
+            "∀ i, j ∈ [0, 2]. i + j = j + i",
+            prop!(forall([i, j] in 0..=2) { i + j == j + i }),
+        ),
+        (
+            "|{i ∈ [1, 4] | 2 ∣ i}| = 2",
+            prop!(exactly(2, i in 1..=4, if i % 2 == 0) { true }),
+        ),
     ];
     for (name, prop) in cases {
         assert!(valid(&truth, &prop).holds(), "{name}: {prop}");

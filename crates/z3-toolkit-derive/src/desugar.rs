@@ -1,6 +1,6 @@
-use proc_macro2::{Delimiter, Group, Punct, Spacing, TokenStream, TokenTree};
+use proc_macro2::{Delimiter, Group, Punct, Spacing, Span, TokenStream, TokenTree};
 use quote::{ToTokens, quote, quote_spanned};
-use syn::{Error, Expr, Result};
+use syn::{Error, Expr, Ident, Result};
 
 use crate::{krate::KRATE, lower};
 
@@ -11,6 +11,8 @@ pub fn uses() -> TokenStream {
     quote! {
         #[allow(unused_imports)]
         use #KRATE::__private::{ToSym as _, __Idx as _};
+        #[allow(unused_imports)]
+        use #KRATE::Quantify as _;
     }
 }
 
@@ -24,9 +26,14 @@ pub fn prop_macro(input: TokenStream) -> Result<TokenStream> {
     }})
 }
 
-pub fn block_full(content: TokenStream) -> Result<TokenStream> {
+fn block_full(content: TokenStream) -> Result<TokenStream> {
     let block = prop_block(content.into_iter().collect())?;
     rewrite_expr(block.into_token_stream())
+}
+
+fn expr_full(tokens: Tokens) -> Result<TokenStream> {
+    let tokens = prep(tokens)?;
+    rewrite_expr(tokens.into_iter().collect())
 }
 
 fn rewrite_expr(tokens: TokenStream) -> Result<TokenStream> {
@@ -34,7 +41,7 @@ fn rewrite_expr(tokens: TokenStream) -> Result<TokenStream> {
     Ok(lower::unblock(lower::value(expr)).into_token_stream())
 }
 
-/// 命題のブロック `{ 文; ..; 項目, 項目 }` を `{ 文; ..; (項目) && (項目) }` にする。
+/// 命題のブロック `{ 文; ..; 項目, 項目 }` を `{ 文; ..; (項目) && (項目) }` にする
 pub fn prop_block(content: Tokens) -> Result<Group> {
     let mut segments = split_top(content, ';');
     let items = segments.pop().unwrap_or_default();
@@ -73,6 +80,11 @@ fn prep(tokens: Tokens) -> Result<Tokens> {
     let mut i = 0;
     while i < tokens.len() {
         let arm = std::mem::take(&mut arm_next);
+        if let Some((expanded, used)) = binding_at(&tokens, i, &out)? {
+            out.extend(expanded);
+            i += used;
+            continue;
+        }
         if let Some((expanded, used)) = implies_at(&tokens, i)? {
             out.push(expanded);
             i += used;
@@ -157,6 +169,162 @@ fn membership(mut tokens: Tokens) -> Result<Tokens> {
     }
 }
 
+/// 束縛構文 `op(..) { .. }`. `(..)` の最上位に `in` があるものだけ
+fn binding_at(
+    tokens: &[TokenTree],
+    i: usize,
+    out: &[TokenTree],
+) -> Result<Option<(Tokens, usize)>> {
+    let (Some(TokenTree::Ident(op)), Some(TokenTree::Group(head)), Some(TokenTree::Group(body))) =
+        (tokens.get(i), tokens.get(i + 1), tokens.get(i + 2))
+    else {
+        return Ok(None);
+    };
+    if is_keyword(op)
+        || head.delimiter() != Delimiter::Parenthesis
+        || body.delimiter() != Delimiter::Brace
+        || is_punct(out.last(), '.', None)
+        || is_punct(out.last(), ':', None)
+        || !has_top_in(&head.stream().into_iter().collect::<Tokens>())
+    {
+        return Ok(None);
+    }
+    let expanded = binding(op, head, body)?;
+    Ok(Some((expanded, 3)))
+}
+
+enum Part {
+    Arg(Tokens),
+    Gen { pat: Tokens, source: Tokens },
+    Guard(Tokens),
+}
+impl From<Tokens> for Part {
+    fn from(part: Tokens) -> Self {
+        match part.split_first() {
+            Some((TokenTree::Ident(id), cond)) if id == "if" => Part::Guard(cond.to_vec()),
+            _ => match top_in(&part) {
+                Some(k) => Part::Gen {
+                    pat: part[..k].to_vec(),
+                    source: part[k + 1..].to_vec(),
+                },
+                None => Part::Arg(part),
+            },
+        }
+    }
+}
+
+#[derive(Default)]
+struct Head {
+    args: Vec<Tokens>,
+    gens: Vec<(Tokens, Tokens)>,
+    guard: Option<Tokens>,
+}
+impl Head {
+    fn push(mut self, part: Part) -> Result<Self> {
+        use Part::*;
+        match part {
+            Arg(arg) if self.gens.is_empty() => self.args.push(arg),
+            Arg(arg) => {
+                return Err(err(
+                    &arg,
+                    "Arguments must be specified before the generators",
+                ));
+            }
+            Gen { pat, source } if self.guard.is_none() => self.gens.push((pat, source)),
+            Gen { pat, .. } => return Err(err(&pat, "Write the `if ..` condition last")),
+            Guard(cond) => self.guard = Some(cond),
+        }
+        Ok(self)
+    }
+}
+
+/// 束縛構文をメソッドの連鎖に脱糖する
+///
+/// ## Examples
+/// ```text
+/// exactly(2, i in 1..=3, j in 1..=i, if i != j) { i + j > 3 }
+/// → {
+///     let __src = __src(&(1..=3)).sigma(|__v: &_| { let i = __v.clone(); __src(&(1..=i)) });
+///     let __src = __guard(&__src, |__e| { let (i, j) = __e; i != j });
+///     __src.exactly(2, |__e| { let (i, j) = __e; i + j > 3 })
+/// }
+/// ```
+fn binding(op: &Ident, head: &Group, body: &Group) -> Result<Tokens> {
+    let Head { args, gens, guard } = split_top(head.stream().into_iter().collect(), ',')
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .map(Part::from)
+        .try_fold(Head::default(), Head::push)?;
+    let args = args
+        .into_iter()
+        .map(expr_full)
+        .collect::<Result<Vec<_>>>()?;
+    let span = op.span();
+    let (pat, chain) = gens
+        .into_iter()
+        .map(|(pat, source)| generator(pat, source, span))
+        .reduce(|(prev, chain), (pat, src)| {
+            let chain = quote_spanned!(span=> #chain.sigma(|__v: &_| {
+                #[allow(unused_variables)]
+                let #prev = ::core::clone::Clone::clone(__v);
+                #src
+            }));
+            (quote!((#prev, #pat)), chain)
+        })
+        .ok_or_else(|| Error::new(span, "Binding syntax requires the generator `x in D`"))?;
+    let guard = match guard {
+        Some(tokens) => {
+            let cond = expr_full(tokens)?;
+            quote_spanned!(span=> let __src = #KRATE::__private::__guard(&__src, |__e| {
+                #[allow(unused_variables)]
+                let #pat = __e;
+                #cond
+            });)
+        }
+        None => TokenStream::new(),
+    };
+    let body = block_full(body.stream())?;
+    let expanded = quote_spanned!(span=> {
+        #[allow(unused_imports)]
+        use #KRATE::Quantify as _;
+        let __src = #chain;
+        #guard
+        __src.#op(#(#args,)* |__e| {
+            #[allow(unused_variables)]
+            let #pat = __e;
+            #body
+        })
+    });
+    Ok(done(expanded))
+}
+
+/// `pat in source` → `__src(&source)`
+fn generator(pat: Tokens, source: Tokens, span: Span) -> (TokenStream, TokenStream) {
+    let power = match pat.as_slice() {
+        [TokenTree::Group(g)] if g.delimiter() == Delimiter::Bracket => {
+            let n = split_top(g.stream().into_iter().collect(), ',')
+                .into_iter()
+                .filter(|p| !p.is_empty())
+                .count();
+            quote_spanned!(span=> .power::<#n>())
+        }
+        _ => TokenStream::new(),
+    };
+    let pat: TokenStream = pat.into_iter().collect();
+    let source: TokenStream = source.into_iter().collect();
+    (
+        pat,
+        quote_spanned!(span=> #KRATE::__private::__src(&(#source)) #power),
+    )
+}
+
+/// ## Examples
+/// ```text
+/// `x <= y` → x, '<'(Joint), '='(Alone), y
+/// is_punct(tokens.get(1), '<', Some(Spacing::Joint)) == true
+/// is_punct(tokens.get(1), '<', Some(Spacing::Alone)) == false  // `< =` なら true
+/// is_punct(tokens.get(2), '=', None)                 == true
+/// ```
 fn is_punct(tt: Option<&TokenTree>, ch: char, spacing: Option<Spacing>) -> bool {
     matches!(tt, Some(TokenTree::Punct(p)) if p.as_char() == ch && spacing.is_none_or(|s| p.spacing() == s))
 }
@@ -197,6 +365,22 @@ fn is_rhs_boundary(tokens: &[TokenTree], j: usize) -> bool {
     }
 }
 
+fn is_keyword(id: &Ident) -> bool {
+    matches!(
+        id.to_string().as_str(),
+        "if" | "else"
+            | "for"
+            | "while"
+            | "loop"
+            | "match"
+            | "in"
+            | "let"
+            | "return"
+            | "move"
+            | "fn"
+    )
+}
+
 fn find_membership(tokens: &[TokenTree]) -> Option<usize> {
     let mut in_for_head = false;
     for (k, tt) in tokens.iter().enumerate() {
@@ -235,6 +419,23 @@ fn split_top(tokens: Tokens, sep: char) -> Vec<Tokens> {
     })
 }
 
+fn has_top_in(tokens: &[TokenTree]) -> bool {
+    split_top(tokens.to_vec(), ',')
+        .iter()
+        .any(|part| top_in(part).is_some())
+}
+
+fn top_in(tokens: &[TokenTree]) -> Option<usize> {
+    tokens
+        .iter()
+        .position(|tt| matches!(tt, TokenTree::Ident(id) if id == "in"))
+}
+
 fn done(tokens: TokenStream) -> Tokens {
     quote!(#KRATE::__done!(#tokens)).into_iter().collect()
+}
+
+fn err(tokens: &[TokenTree], msg: &str) -> Error {
+    let span = tokens.first().map_or_else(Span::call_site, TokenTree::span);
+    Error::new(span, msg)
 }
