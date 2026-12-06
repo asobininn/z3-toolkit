@@ -90,7 +90,7 @@ fn numbered_types() -> Result<(), Failure> {
 #[test]
 fn prop_identities() {
     let truth = Prop::from(true);
-    let x = (0..9).domain().fresh("x");
+    let [x, z] = (0..9).domain().power::<2>().fresh("x z");
     let y = Rat.domain().fresh("y");
     let xs: Vec<Term<i64>> = (1..=3).domain().fresh_n("xs", 3);
     let i = (0..3).domain().fresh("i");
@@ -222,6 +222,16 @@ fn prop_identities() {
             prop!({ x > 1, x < 3 } implies { x == 2 }),
         ),
         ("x > 100 → ⊤", prop!({ x > 100 } implies {})),
+        ("x ∈ [0, 9]", prop!(x in 0..=9)),
+        ("[x, z] ∈ [0, 9]²", prop!([x, z] in 0..=9)),
+        (
+            "x ∈ [0, 4] → x < 5",
+            prop!({ x in 0..=4 } implies { x < 5 }),
+        ),
+        (
+            "condition in an if stmt",
+            prop!(if x in 0..=4 { x < 5 } else { x >= 5 }),
+        ),
     ];
     for (name, prop) in cases {
         assert!(valid(&truth, &prop).holds(), "{name}: {prop}");

@@ -1,6 +1,6 @@
 use proc_macro2::{Delimiter, Group, Punct, Spacing, TokenStream, TokenTree};
 use quote::{ToTokens, quote, quote_spanned};
-use syn::{Expr, Result};
+use syn::{Error, Expr, Result};
 
 use crate::{krate::KRATE, lower};
 
@@ -109,7 +109,7 @@ fn prep(tokens: Tokens) -> Result<Tokens> {
             _ => out.push(tt),
         }
     }
-    Ok(out)
+    membership(out)
 }
 
 /// `{ p } implies { q }` → `(!{ p } || { q })`
@@ -130,12 +130,84 @@ fn implies_at(tokens: &[TokenTree], i: usize) -> Result<Option<(TokenTree, usize
     Ok(Some((paren(expanded.into_iter().collect()), 3)))
 }
 
+/// `x in D` → `__in(&x, &D)`
+fn membership(mut tokens: Tokens) -> Result<Tokens> {
+    loop {
+        let Some(k) = find_membership(&tokens) else {
+            return Ok(tokens);
+        };
+        let start = (0..k)
+            .rev()
+            .find(|&j| is_lhs_boundary(&tokens, j))
+            .map_or(0, |j| j + 1);
+        let end = (k + 1..tokens.len())
+            .find(|&j| is_rhs_boundary(&tokens, j))
+            .unwrap_or(tokens.len());
+        if start == k || end == k + 1 {
+            return Err(Error::new(
+                tokens[k].span(),
+                "Expressions are required on either side of `in`",
+            ));
+        }
+        let lhs = rewrite_expr(tokens[start..k].iter().cloned().collect())?;
+        let rhs: TokenStream = tokens[k + 1..end].iter().cloned().collect();
+        let span = tokens[k].span();
+        let expanded = done(quote_spanned!(span=> #KRATE::__private::__in(&(#lhs), &(#rhs))));
+        tokens.splice(start..end, expanded);
+    }
+}
+
 fn is_punct(tt: Option<&TokenTree>, ch: char, spacing: Option<Spacing>) -> bool {
     matches!(tt, Some(TokenTree::Punct(p)) if p.as_char() == ch && spacing.is_none_or(|s| p.spacing() == s))
 }
 
 fn is_paren(tokens: &[TokenTree]) -> bool {
     matches!(tokens, [TokenTree::Group(g)] if g.delimiter() == Delimiter::Parenthesis)
+}
+
+fn is_lhs_boundary(tokens: &[TokenTree], j: usize) -> bool {
+    match &tokens[j] {
+        TokenTree::Punct(p) => match p.as_char() {
+            ',' | ';' => true,
+            '&' | '|' => j > 0 && is_punct(tokens.get(j - 1), p.as_char(), Some(Spacing::Joint)),
+            '=' => {
+                p.spacing() == Spacing::Alone
+                    && !matches!(tokens.get(j.wrapping_sub(1)), Some(TokenTree::Punct(q)) if q.spacing() == Spacing::Joint)
+            }
+            '>' => is_punct(tokens.get(j.wrapping_sub(1)), '=', Some(Spacing::Joint)),
+            _ => false,
+        },
+        TokenTree::Ident(id) => id == "if" || id == "else" || id == "return" || id == "let",
+        _ => false,
+    }
+}
+
+fn is_rhs_boundary(tokens: &[TokenTree], j: usize) -> bool {
+    match &tokens[j] {
+        TokenTree::Punct(p) => match p.as_char() {
+            ',' | ';' => true,
+            '&' | '|' => {
+                p.spacing() == Spacing::Joint && is_punct(tokens.get(j + 1), p.as_char(), None)
+            }
+            '=' => p.spacing() == Spacing::Joint && is_punct(tokens.get(j + 1), '>', None),
+            _ => false,
+        },
+        TokenTree::Group(g) => g.delimiter() == Delimiter::Brace,
+        _ => false,
+    }
+}
+
+fn find_membership(tokens: &[TokenTree]) -> Option<usize> {
+    let mut in_for_head = false;
+    for (k, tt) in tokens.iter().enumerate() {
+        match tt {
+            TokenTree::Ident(id) if id == "for" => in_for_head = true,
+            TokenTree::Group(g) if g.delimiter() == Delimiter::Brace => in_for_head = false,
+            TokenTree::Ident(id) if id == "in" && !in_for_head => return Some(k),
+            _ => {}
+        }
+    }
+    None
 }
 
 fn paren(tokens: Tokens) -> TokenTree {
@@ -161,4 +233,8 @@ fn split_top(tokens: Tokens, sep: char) -> Vec<Tokens> {
         }
         out
     })
+}
+
+fn done(tokens: TokenStream) -> Tokens {
+    quote!(#KRATE::__done!(#tokens)).into_iter().collect()
 }

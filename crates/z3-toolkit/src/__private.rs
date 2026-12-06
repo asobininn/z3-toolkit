@@ -2,9 +2,21 @@ use std::ops::Index;
 
 #[doc(hidden)]
 pub use crate::term::{pair, unpair};
-use crate::{Encodable, IntoSym, Join, Map, Ordered, Prop, Q, Set, Shape, Sort, Symbolic, Term};
+use crate::{
+    Dom, Domain, Encodable, Finite, IntoDomain, IntoSym, Join, Map, Ordered, Prop, Q, Quantify,
+    Set, Shape, Sort, Symbolic, Term, domain::Candidates,
+};
 #[doc(hidden)]
 pub use z3_toolkit_derive::{__constraints, __prop};
+
+/// Emits already-expanded tokens untouched by the outer rewrite.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __done {
+    ($($t:tt)*) => {
+        $($t)*
+    };
+}
 
 // ========================================
 
@@ -16,11 +28,6 @@ impl<T: Clone> ToSym for T {
     fn __sym(&self) -> Self {
         self.clone()
     }
-}
-
-// ========================================
-pub fn __prop(value: impl Into<Prop>) -> Prop {
-    value.into()
 }
 
 // ========================================
@@ -454,7 +461,7 @@ fn and_cond(lhs: &Option<Prop>, rhs: &Option<Prop>) -> Option<Prop> {
     }
 }
 
-/// 参照のまま組にするための入れ物
+/// A container for grouping by reference
 struct Pair<'a, S>(&'a S);
 
 impl<S: Scrut> Scrut for Pair<'_, S> {
@@ -514,4 +521,128 @@ fn at_position<S: IntoSym + Clone>(items: &[S], i: &Term<i64>) -> S::Out {
         .fold(last.clone().into_sym(), |acc, (k, item)| {
             S::Out::ite(i.eq(k as i64).ast(), &item.clone().into_sym(), &acc)
         })
+}
+
+// ========================================
+
+/// A generator: `IntoDomain` values become domains, `&Set` stays a symbolic set.
+pub trait __Source {
+    type Src;
+    fn __src(self) -> Self::Src;
+}
+
+impl<T: IntoDomain> __Source for T {
+    type Src = T::Domain;
+    fn __src(self) -> Self::Src {
+        self.domain()
+    }
+}
+impl<T: Shape + Ord> __Source for &Set<T> {
+    type Src = Set<T>;
+    fn __src(self) -> Self::Src {
+        self.clone()
+    }
+}
+
+pub fn __src<'a, R: ?Sized>(source: &'a R) -> <&'a R as __Source>::Src
+where
+    &'a R: __Source,
+{
+    source.__src()
+}
+
+pub fn __prop(value: impl Into<Prop>) -> Prop {
+    value.into()
+}
+
+/// A binder guard: a `bool` filters host-side, a `Prop` is conjoined to the candidate condition
+pub trait Guard {
+    fn __guard(self) -> Option<Option<Prop>>;
+}
+
+impl Guard for bool {
+    fn __guard(self) -> Option<Option<Prop>> {
+        self.then_some(None)
+    }
+}
+impl Guard for Prop {
+    fn __guard(self) -> Option<Option<Prop>> {
+        Some(Some(self))
+    }
+}
+impl Guard for Term<bool> {
+    fn __guard(self) -> Option<Option<Prop>> {
+        Some(Some(self.into()))
+    }
+}
+
+/// Guarded candidate
+pub struct Guarded<T> {
+    cands: Vec<(T, Option<Prop>)>,
+}
+
+impl<T: Clone> Candidates for Guarded<T> {
+    type Elem = T;
+    fn candidates(&self) -> Vec<(Self::Elem, Option<Prop>)> {
+        self.cands.clone()
+    }
+}
+
+/// c'(x) = c(x) ∧ g(x)
+pub fn __guard<C: Quantify, G: Guard>(
+    source: &C,
+    guard: impl Fn(C::Elem) -> G,
+) -> Guarded<C::Elem> {
+    let cands = source
+        .candidates()
+        .into_iter()
+        .filter_map(|(e, cond)| {
+            let extra = guard(e.clone()).__guard()?;
+            Some((e, and_cond(&cond, &extra)))
+        })
+        .collect();
+    Guarded { cands }
+}
+
+/// Membership `x in D`
+pub trait __Member<R> {
+    fn __member(&self, rhs: &R) -> Prop;
+}
+
+impl<T: Sort + PartialEq, D: Domain<Elem = T>> __Member<Dom<D>> for Term<T> {
+    fn __member(&self, rhs: &Dom<D>) -> Prop {
+        rhs.contains(self)
+    }
+}
+impl<T: Sort + PartialEq, D: Domain<Elem = T>, const N: usize> __Member<Dom<D>> for [Term<T>; N] {
+    fn __member(&self, rhs: &Dom<D>) -> Prop {
+        Prop::all(self.iter().map(|x| rhs.contains(x)))
+    }
+}
+impl<T: Sort + PartialEq, D: Domain<Elem = T>> __Member<Dom<D>> for Vec<Term<T>> {
+    fn __member(&self, rhs: &Dom<D>) -> Prop {
+        Prop::all(self.iter().map(|x| rhs.contains(x)))
+    }
+}
+impl<T: Sort + Ord> __Member<Set<T>> for Term<T> {
+    fn __member(&self, rhs: &Set<T>) -> Prop {
+        rhs.contains_term(self)
+    }
+}
+impl<T: Shape + Ord> __Member<Set<T>> for T {
+    fn __member(&self, rhs: &Set<T>) -> Prop {
+        rhs.contains(self)
+    }
+}
+impl<T: Shape, D: Finite<Elem = T>> __Member<Dom<D>> for T {
+    fn __member(&self, rhs: &Dom<D>) -> Prop {
+        Prop::from(Finite::elems(rhs).any(|e| e == *self))
+    }
+}
+
+pub fn __in<'a, L: __Member<<&'a R as __Source>::Src>, R: ?Sized>(lhs: &L, rhs: &'a R) -> Prop
+where
+    &'a R: __Source,
+{
+    lhs.__member(&rhs.__src())
 }
