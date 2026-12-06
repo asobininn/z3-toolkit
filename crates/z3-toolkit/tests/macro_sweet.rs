@@ -145,12 +145,43 @@ fn prop_identities() {
         ),
         ("host-side if", prop!(if 1 < 2 { x == x } else { false })),
         ("host-side idx", prop!(xs[1] == xs[1])),
-        ("", prop!(xs[i] >= 1)),
-        ("", prop!(m[h] <= 2)),
+        ("symbolic idx", prop!(xs[i] >= 1)),
+        ("map at symbolic key", prop!(m[h] <= 2)),
         (
-            "",
+            "h = Rock → m[h] = m[Rock]",
             prop!(if h == Hand::Rock {
                 m[h] == m[Hand::Rock]
+            }),
+        ),
+        (
+            "match on int ranges",
+            prop!(match x {
+                0..=4 => x < 5,
+                5..=9 => x >= 5,
+            }),
+        ),
+        (
+            "match on Encodable",
+            prop!(match h {
+                Hand::Rock => h == Hand::Rock,
+                _ => h != Hand::Rock,
+            }),
+        ),
+        (
+            "match as value",
+            prop!(
+                (match h {
+                    Hand::Rock => 0,
+                    Hand::Scissors => 1,
+                    Hand::Paper => 2,
+                }) <= 2
+            ),
+        ),
+        (
+            "match on Prop",
+            prop!(match x > 5 {
+                true => x >= 6,
+                false => x <= 5,
             }),
         ),
     ];

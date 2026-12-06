@@ -333,6 +333,139 @@ impl __If for Term<bool> {
 
 // ========================================
 
+/// A `match` scrutinee: candidates with their conditions
+pub trait Scrut {
+    type Host;
+    fn __cands(&self) -> Vec<(Self::Host, Option<Prop>)>;
+}
+
+pub fn __match<S: Scrut, R: IntoSym>(scrut: S, arms: impl Fn(S::Host) -> R) -> R::Out {
+    let mut cands = scrut.__cands();
+    let (last, _) = cands.pop().expect("The match scrutinee has no candidates");
+    cands
+        .into_iter()
+        .rev()
+        .fold(arms(last).into_sym(), |acc, (val, cond)| {
+            let cond = cond.expect("A host scrutinee has exactly one candidate");
+            R::Out::ite(cond.ast(), &arms(val).into_sym(), &acc)
+        })
+}
+
+macro_rules! host_scrut {
+    ($($t:ty),*) => {
+        $(impl Scrut for $t {
+            type Host = $t;
+            fn __cands(&self) -> Vec<($t, Option<Prop>)> {
+                vec![(self.clone(), None)]
+            }
+        })*
+    };
+}
+host_scrut!(
+    i8,
+    i16,
+    i32,
+    i64,
+    i128,
+    isize,
+    u8,
+    u16,
+    u32,
+    u64,
+    u128,
+    usize,
+    bool,
+    char,
+    Q,
+    &'static str,
+    String
+);
+
+impl<E: Encodable> Scrut for E {
+    type Host = E;
+    fn __cands(&self) -> Vec<(Self::Host, Option<Prop>)> {
+        vec![(*self, None)]
+    }
+}
+impl<T: Clone> Scrut for Option<T> {
+    type Host = Option<T>;
+    fn __cands(&self) -> Vec<(Self::Host, Option<Prop>)> {
+        vec![(self.clone(), None)]
+    }
+}
+impl<T: Sort> Scrut for Term<T> {
+    type Host = T;
+    fn __cands(&self) -> Vec<(Self::Host, Option<Prop>)> {
+        T::cases(self)
+            .into_iter()
+            .map(|v| (v.clone(), Some(self.eq(Term::lit(v)))))
+            .collect()
+    }
+}
+impl Scrut for Prop {
+    type Host = bool;
+    fn __cands(&self) -> Vec<(bool, Option<Prop>)> {
+        vec![(false, Some(!self.clone())), (true, Some(self.clone()))]
+    }
+}
+
+impl<A: Scrut, B: Scrut> Scrut for (A, B)
+where
+    A::Host: Clone,
+    B::Host: Clone,
+{
+    type Host = (A::Host, B::Host);
+    fn __cands(&self) -> Vec<(Self::Host, Option<Prop>)> {
+        let rhs = self.1.__cands();
+        let mut out = Vec::new();
+        for (a, ca) in self.0.__cands() {
+            for (b, cb) in &rhs {
+                out.push(((a.clone(), b.clone()), and_cond(&ca, cb)));
+            }
+        }
+        out
+    }
+}
+impl<A: Scrut, B: Scrut, C: Scrut> Scrut for (A, B, C)
+where
+    A::Host: Clone,
+    B::Host: Clone,
+    C::Host: Clone,
+{
+    type Host = (A::Host, B::Host, C::Host);
+    fn __cands(&self) -> Vec<(Self::Host, Option<Prop>)> {
+        let pairs = (Pair(&self.0), Pair(&self.1)).__cands();
+        let rhs = self.2.__cands();
+        let mut out = Vec::new();
+        for ((a, b), cab) in pairs {
+            for (c, cc) in &rhs {
+                out.push(((a.clone(), b.clone(), c.clone()), and_cond(&cab, cc)));
+            }
+        }
+        out
+    }
+}
+
+fn and_cond(lhs: &Option<Prop>, rhs: &Option<Prop>) -> Option<Prop> {
+    match (lhs, rhs) {
+        (None, None) => None,
+        (Some(c), None) | (None, Some(c)) => Some(c.clone()),
+        (Some(l), Some(r)) => Some(l.and(r)),
+    }
+}
+
+/// 参照のまま組にするための入れ物
+struct Pair<'a, S>(&'a S);
+
+impl<S: Scrut> Scrut for Pair<'_, S> {
+    type Host = S::Host;
+    fn __cands(&self) -> Vec<(S::Host, Option<Prop>)> {
+        self.0.__cands()
+    }
+}
+
+// ========================================
+
 pub trait __Idx<I> {
     type Output;
     fn __idx(&self, i: &I) -> Self::Output;

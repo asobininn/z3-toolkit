@@ -1,7 +1,7 @@
 use quote::quote_spanned;
 use syn::{
-    BinOp, Block, Expr, ExprBinary, ExprBlock, ExprIf, ExprPath, Stmt, UnOp, parse_quote_spanned,
-    spanned::Spanned,
+    Arm, BinOp, Block, Expr, ExprBinary, ExprBlock, ExprIf, ExprMatch, ExprPath, Lit, Pat, Stmt,
+    UnOp, parse_quote_spanned, spanned::Spanned,
 };
 
 use crate::krate::KRATE;
@@ -46,10 +46,11 @@ pub fn inner(expr: Expr) -> Expr {
         }
         Index(index) => {
             let span = index.bracket_token.span.join();
-            let (base, key) = (inner(*index.expr), inner(*index.index));
+            let (base, key) = (inner(*index.expr), value(*index.index));
             parse_quote_spanned!(span=> (#base).__idx(&(#key)))
         }
         If(expr_if) => if_expr(expr_if),
+        Match(expr_match) => match_expr(expr_match),
         Block(mut block) => {
             block.block = block_stmts(block.block);
             Block(block)
@@ -160,13 +161,26 @@ fn binary_expr(mut binary: ExprBinary) -> Expr {
         Gt(_) => parse_quote_spanned!(span=> #p::__Ord::__lt(&(#rhs), &(#lhs))),
         Le(_) => parse_quote_spanned!(span=> #p::__Ord::__le(&(#lhs), &(#rhs))),
         Ge(_) => parse_quote_spanned!(span=> #p::__Ord::__le(&(#rhs), &(#lhs))),
-        And(_) => parse_quote_spanned!(span=> #p::__And::__and(#lhs, || #rhs)),
-        Or(_) => parse_quote_spanned!(span=> #p::__Or::__or(#lhs, || #rhs)),
+        BinOp::And(_) => {
+            let (lhs, rhs) = (unparen(lhs), unparen(rhs));
+            parse_quote_spanned!(span=> #p::__And::__and(#lhs, || #rhs))
+        }
+        BinOp::Or(_) => {
+            let (lhs, rhs) = (unparen(lhs), unparen(rhs));
+            parse_quote_spanned!(span=> #p::__Or::__or(#lhs, || #rhs))
+        }
         _ => {
             *binary.left = lhs;
             *binary.right = rhs;
             Expr::Binary(binary)
         }
+    }
+}
+
+fn unparen(expr: Expr) -> Expr {
+    match expr {
+        Expr::Paren(paren) => unparen(*paren.expr),
+        expr => expr,
     }
 }
 
@@ -201,4 +215,39 @@ fn if_expr(mut expr_if: ExprIf) -> Expr {
         || #KRATE::IntoSym::into_sym(#then),
         || #KRATE::IntoSym::into_sym(#other),
     ))
+}
+
+fn match_expr(expr_match: ExprMatch) -> Expr {
+    let span = expr_match.match_token.span;
+    let scrut = value(*expr_match.expr);
+    let only_int_literals = expr_match.arms.iter().all(|arm| is_int_pattern(&arm.pat));
+    let mut arms: Vec<Arm> = expr_match
+        .arms
+        .into_iter()
+        .map(|mut arm| {
+            if let Pat::Guard(pat_guard) = &mut arm.pat {
+                *pat_guard.guard = value((*pat_guard.guard).clone());
+            }
+            let body = unblock(value(*arm.body));
+            let body_span = body.span();
+            *arm.body = parse_quote_spanned!(body_span=> #KRATE::IntoSym::into_sym(#body));
+            arm.comma = Some(Default::default());
+            arm
+        })
+        .collect();
+    if only_int_literals {
+        // 定義域を持つ整数の変数は要素だけを回すので、残りには来ない
+        arms.push(parse_quote_spanned!(span=> #[allow(unreachable_patterns)] _ => ::core::unreachable!(),));
+    }
+    parse_quote_spanned!(span=> #KRATE::__private::__match(#scrut, |__v| match __v { #(#arms)* }))
+}
+
+fn is_int_pattern(pat: &Pat) -> bool {
+    match pat {
+        Pat::Lit(lit) => matches!(lit.lit, Lit::Int(_)),
+        Pat::Range(_) => true,
+        Pat::Or(or) => or.cases.iter().all(is_int_pattern),
+        Pat::Paren(paren) => is_int_pattern(&paren.pat),
+        _ => false,
+    }
 }
