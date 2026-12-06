@@ -217,11 +217,11 @@ fn prop_identities() {
                 xs[k] <= 3
             }),
         ),
-        ("x > 7 → x ≥ 8", prop!(x > 7 ==> x >= 8)),
         (
-            "(x > 7 → x ≥ 8) ∧ (x ≥ 8 → x > 7)",
-            prop!((x > 7 ==> x >= 8) && (x >= 8 ==> x > 7)),
+            "x > 1 ∧ x < 3 → x = 2",
+            prop!({ x > 1, x < 3 } implies { x == 2 }),
         ),
+        ("x > 100 → ⊤", prop!({ x > 100 } implies {})),
     ];
     for (name, prop) in cases {
         assert!(valid(&truth, &prop).holds(), "{name}: {prop}");

@@ -1,6 +1,6 @@
-use proc_macro2::{Delimiter, Group, Punct, Spacing, Span, TokenStream, TokenTree};
+use proc_macro2::{Delimiter, Group, Punct, Spacing, TokenStream, TokenTree};
 use quote::{ToTokens, quote, quote_spanned};
-use syn::{Error, Expr, Result};
+use syn::{Expr, Result};
 
 use crate::{krate::KRATE, lower};
 
@@ -50,12 +50,17 @@ pub fn prop_block(content: Tokens) -> Result<Group> {
     if items.is_empty() {
         out.extend(quote!(true));
     }
+    let single = items.len() == 1;
     for (k, item) in items.into_iter().enumerate() {
         if k > 0 {
             out.extend(and_and());
         }
-        let item: TokenStream = implication(item)?.into_iter().collect();
-        out.extend([TokenTree::Group(Group::new(Delimiter::Parenthesis, item))]);
+        let item = prep(item)?;
+        if single || is_paren(&item) {
+            out.extend(item);
+        } else {
+            out.extend([paren(item)]);
+        }
     }
     Ok(Group::new(Delimiter::Brace, out))
 }
@@ -68,11 +73,10 @@ fn prep(tokens: Tokens) -> Result<Tokens> {
     let mut i = 0;
     while i < tokens.len() {
         let arm = std::mem::take(&mut arm_next);
-        if is_implies(&tokens, i) {
-            return Err(Error::new(
-                tokens[i].span(),
-                "`==>` is used in proposition blocks, inside `( )`, and in `constraints!` entries",
-            ));
+        if let Some((expanded, used)) = implies_at(&tokens, i)? {
+            out.push(expanded);
+            i += used;
+            continue;
         }
         let tt = tokens[i].clone();
         i += 1;
@@ -91,15 +95,7 @@ fn prep(tokens: Tokens) -> Result<Tokens> {
                 if g.delimiter() == Delimiter::Brace {
                     block_next = false;
                 }
-                let tokens: Tokens = g.stream().into_iter().collect();
-                // 最上位にカンマのない `( )` は1つの式なので `==>` を許す(組や引数の並びは除く)
-                let inner = if g.delimiter() == Delimiter::Parenthesis
-                    && split_top(tokens.clone(), ',').len() == 1
-                {
-                    implication(tokens)?
-                } else {
-                    prep(tokens)?
-                };
+                let inner = prep(g.stream().into_iter().collect())?;
                 let mut group = Group::new(g.delimiter(), inner.into_iter().collect());
                 group.set_span(g.span());
                 out.push(TokenTree::Group(group));
@@ -116,55 +112,30 @@ fn prep(tokens: Tokens) -> Result<Tokens> {
     Ok(out)
 }
 
-fn implication(tokens: Tokens) -> Result<Tokens> {
-    let (mut parts, arrows) = split_implies(tokens);
-    if let Some(k) = parts
-        .iter()
-        .position(Vec::is_empty)
-        .filter(|_| !arrows.is_empty())
+/// `{ p } implies { q }` → `(!{ p } || { q })`
+fn implies_at(tokens: &[TokenTree], i: usize) -> Result<Option<(TokenTree, usize)>> {
+    let (Some(TokenTree::Group(lhs)), Some(TokenTree::Ident(kw)), Some(TokenTree::Group(rhs))) =
+        (tokens.get(i), tokens.get(i + 1), tokens.get(i + 2))
+    else {
+        return Ok(None);
+    };
+    if kw != "implies" || lhs.delimiter() != Delimiter::Brace || rhs.delimiter() != Delimiter::Brace
     {
-        let span = arrows[k.min(arrows.len() - 1)];
-        return Err(Error::new(
-            span,
-            "Propositions are required on either side of `==>`",
-        ));
+        return Ok(None);
     }
-    let mut acc = prep(parts.pop().unwrap_or_default())?;
-    for (p, span) in parts.into_iter().zip(arrows).rev() {
-        let p = paren(prep(p)?);
-        let q = paren(acc);
-        // p → q ≡ ¬p ∨ q
-        acc = quote_spanned!(span=> !#p || #q).into_iter().collect();
-    }
-    Ok(acc)
-}
-
-/// 最上位の `==>` で分ける
-fn split_implies(tokens: Tokens) -> (Vec<Tokens>, Vec<Span>) {
-    let mut parts = vec![Vec::new()];
-    let mut arrows = Vec::new();
-    let mut i = 0;
-    while i < tokens.len() {
-        if is_implies(&tokens, i) {
-            arrows.push(tokens[i].span());
-            parts.push(Vec::new());
-            i += 3;
-        } else {
-            parts.last_mut().unwrap().push(tokens[i].clone());
-            i += 1;
-        }
-    }
-    (parts, arrows)
-}
-
-fn is_implies(tokens: &[TokenTree], i: usize) -> bool {
-    is_punct(tokens.get(i), '=', Some(Spacing::Joint))
-        && is_punct(tokens.get(i + 1), '=', Some(Spacing::Joint))
-        && is_punct(tokens.get(i + 2), '>', None)
+    let p = prop_block(lhs.stream().into_iter().collect())?;
+    let q = prop_block(rhs.stream().into_iter().collect())?;
+    let span = kw.span();
+    let expanded = quote_spanned!(span=> !#p || #q);
+    Ok(Some((paren(expanded.into_iter().collect()), 3)))
 }
 
 fn is_punct(tt: Option<&TokenTree>, ch: char, spacing: Option<Spacing>) -> bool {
     matches!(tt, Some(TokenTree::Punct(p)) if p.as_char() == ch && spacing.is_none_or(|s| p.spacing() == s))
+}
+
+fn is_paren(tokens: &[TokenTree]) -> bool {
+    matches!(tokens, [TokenTree::Group(g)] if g.delimiter() == Delimiter::Parenthesis)
 }
 
 fn paren(tokens: Tokens) -> TokenTree {
