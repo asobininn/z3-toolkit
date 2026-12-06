@@ -184,6 +184,45 @@ fn prop_identities() {
                 false => x <= 5,
             }),
         ),
+        (
+            "∀ v ∈ xs. v ≥ 1",
+            prop!(for v in &xs {
+                v >= 1
+            }),
+        ),
+        (
+            "for with let",
+            prop!(for v in &xs {
+                let w = v + 1;
+                w > v
+            }),
+        ),
+        (
+            "nested for",
+            prop!(for v in &xs {
+                for w in &xs {
+                    v + w >= 2
+                }
+            }),
+        ),
+        (
+            "host-side for",
+            prop!(for k in 0..3 {
+                k < 3
+            }),
+        ),
+        (
+            "empty for is ⊤",
+            prop!(for _v in Vec::<Term<i64>>::new() {
+                false
+            }),
+        ),
+        (
+            "for with symbolic idx",
+            prop!(for k in 0..3 {
+                xs[k] <= 3
+            }),
+        ),
     ];
     for (name, prop) in cases {
         assert!(valid(&truth, &prop).holds(), "{name}: {prop}");

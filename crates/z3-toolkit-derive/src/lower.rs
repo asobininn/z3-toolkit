@@ -1,7 +1,8 @@
+use proc_macro2::Span;
 use quote::quote_spanned;
 use syn::{
-    Arm, BinOp, Block, Expr, ExprBinary, ExprBlock, ExprIf, ExprMatch, ExprPath, Lit, Pat, Stmt,
-    UnOp, parse_quote_spanned, spanned::Spanned,
+    Arm, BinOp, Block, Expr, ExprBinary, ExprBlock, ExprForLoop, ExprIf, ExprMatch, ExprPath,
+    Ident, Lit, Pat, Stmt, UnOp, parse_quote_spanned, spanned::Spanned,
 };
 
 use crate::krate::KRATE;
@@ -51,6 +52,7 @@ pub fn inner(expr: Expr) -> Expr {
         }
         If(expr_if) => if_expr(expr_if),
         Match(expr_match) => match_expr(expr_match),
+        ForLoop(expr_for) => for_expr(expr_for),
         Block(mut block) => {
             block.block = block_stmts(block.block);
             Block(block)
@@ -250,4 +252,28 @@ fn is_int_pattern(pat: &Pat) -> bool {
         Pat::Paren(paren) => is_int_pattern(&paren.pat),
         _ => false,
     }
+}
+
+fn for_expr(expr_for: ExprForLoop) -> Expr {
+    let span = expr_for.for_token.span;
+    let ExprForLoop {
+        label,
+        pat,
+        expr,
+        body,
+        ..
+    } = expr_for;
+    let body = unblock(Expr::Block(ExprBlock {
+        attrs: Vec::new(),
+        label: None,
+        block: block_stmts(body),
+    }));
+    let ps = Ident::new("__ps", Span::mixed_site());
+    parse_quote_spanned!(span=> {
+        let mut #ps: ::std::vec::Vec<#KRATE::Prop> = ::std::vec::Vec::new();
+        #label for #pat in #expr {
+            #ps.push(#KRATE::__private::__prop(#body));
+        }
+        #KRATE::Prop::all(#ps)
+    })
 }
