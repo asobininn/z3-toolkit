@@ -48,12 +48,6 @@ impl Layout {
 }
 
 #[test]
-fn first() {
-    let x = Int.domain().fresh("x");
-    prop!(x.eq(1));
-}
-
-#[test]
 fn numbered_types() -> Result<(), Failure> {
     // decode ∘ encode = Some
     assert_eq!((Port::count(), Edge::count()), (None, None));
@@ -222,6 +216,11 @@ fn prop_identities() {
             prop!(for k in 0..3 {
                 xs[k] <= 3
             }),
+        ),
+        ("x > 7 → x ≥ 8", prop!(x > 7 ==> x >= 8)),
+        (
+            "(x > 7 → x ≥ 8) ∧ (x ≥ 8 → x > 7)",
+            prop!((x > 7 ==> x >= 8) && (x >= 8 ==> x > 7)),
         ),
     ];
     for (name, prop) in cases {
