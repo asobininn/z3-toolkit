@@ -93,7 +93,8 @@ fn prop_identities() {
     let [x, z] = (0..9).domain().power::<2>().fresh("x z");
     let y = Rat.domain().fresh("y");
     let xs: Vec<Term<i64>> = (1..=3).domain().fresh_n("xs", 3);
-    let i = (0..3).domain().fresh("i");
+    let i = (0..=3).domain().fresh("i");
+    // let [i, j] = (0..=3).domain().power::<2>().fresh("i j");
     let [p, q] = Bool.domain().power::<2>().fresh("p q");
     let h = Hand::all().fresh("h");
     let m = Hand::all().fresh_map("m", &(0..=2).domain());
@@ -244,6 +245,14 @@ fn prop_identities() {
         (
             "|{i ∈ [1, 4] | 2 ∣ i}| = 2",
             prop!(exactly(2, i in 1..=4, if i % 2 == 0) { true }),
+        ),
+        (
+            "∀ i ∈ [0, 3]. ∃ j ∈ [0, 3]. i + j = 3",
+            prop! {
+                forall(i in 0..=3)
+                exists(j in 0..=3)
+                { i + j == 3 }
+            },
         ),
     ];
     for (name, prop) in cases {

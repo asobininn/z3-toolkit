@@ -170,27 +170,31 @@ fn membership(mut tokens: Tokens) -> Result<Tokens> {
 }
 
 /// 束縛構文 `op(..) { .. }`. `(..)` の最上位に `in` があるものだけ
+/// `op₁ (..) op₂ (..) { body }` ⇔ `op₁ (..) { op₂ (..) { body } }`
 fn binding_at(
     tokens: &[TokenTree],
     i: usize,
     out: &[TokenTree],
 ) -> Result<Option<(Tokens, usize)>> {
-    let (Some(TokenTree::Ident(op)), Some(TokenTree::Group(head)), Some(TokenTree::Group(body))) =
-        (tokens.get(i), tokens.get(i + 1), tokens.get(i + 2))
-    else {
-        return Ok(None);
-    };
-    if is_keyword(op)
-        || head.delimiter() != Delimiter::Parenthesis
-        || body.delimiter() != Delimiter::Brace
-        || is_punct(out.last(), '.', None)
-        || is_punct(out.last(), ':', None)
-        || !has_top_in(&head.stream().into_iter().collect::<Tokens>())
-    {
+    if is_punct(out.last(), ',', None) || is_punct(out.last(), ':', None) {
         return Ok(None);
     }
-    let expanded = binding(op, head, body)?;
-    Ok(Some((expanded, 3)))
+    let heads: Vec<_> = (i..).step_by(2).map_while(|j| head_at(tokens, j)).collect();
+    let j = i + 2 * heads.len();
+    let body = match tokens.get(j) {
+        Some(TokenTree::Group(body))
+            if !heads.is_empty() && body.delimiter() == Delimiter::Brace =>
+        {
+            body
+        }
+        _ => return Ok(None),
+    };
+    let body = block_full(body.stream())?;
+    let expanded = heads
+        .into_iter()
+        .rev()
+        .try_fold(body, |body, (op, head)| binding(op, head, body))?;
+    Ok(Some((expanded.into_iter().collect(), j + 1 - i)))
 }
 
 enum Part {
@@ -249,7 +253,7 @@ impl Head {
 ///     __src.exactly(2, |__e| { let (i, j) = __e; i + j > 3 })
 /// }
 /// ```
-fn binding(op: &Ident, head: &Group, body: &Group) -> Result<Tokens> {
+fn binding(op: &Ident, head: &Group, body: TokenStream) -> Result<TokenStream> {
     let Head { args, gens, guard } = split_top(head.stream().into_iter().collect(), ',')
         .into_iter()
         .filter(|part| !part.is_empty())
@@ -283,7 +287,6 @@ fn binding(op: &Ident, head: &Group, body: &Group) -> Result<Tokens> {
         }
         None => TokenStream::new(),
     };
-    let body = block_full(body.stream())?;
     let expanded = quote_spanned!(span=> {
         #[allow(unused_imports)]
         use #KRATE::Quantify as _;
@@ -295,7 +298,20 @@ fn binding(op: &Ident, head: &Group, body: &Group) -> Result<Tokens> {
             #body
         })
     });
-    Ok(done(expanded))
+    Ok(done(expanded).into_iter().collect())
+}
+
+fn head_at(tokens: &[TokenTree], j: usize) -> Option<(&Ident, &Group)> {
+    match (tokens.get(j), tokens.get(j + 1)) {
+        (Some(TokenTree::Ident(op)), Some(TokenTree::Group(head)))
+            if !is_keyword(op)
+                && head.delimiter() == Delimiter::Parenthesis
+                && has_top_in(&head.stream().into_iter().collect::<Tokens>()) =>
+        {
+            Some((op, head))
+        }
+        _ => None,
+    }
 }
 
 /// `pat in source` → `__src(&source)`
