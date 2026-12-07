@@ -4,7 +4,7 @@ use syn::{Error, Expr, Ident, Result};
 
 use crate::{krate::KRATE, lower};
 
-type Tokens = Vec<TokenTree>;
+pub type Tokens = Vec<TokenTree>;
 
 /// 展開先の先頭に置く `use`
 pub fn uses() -> TokenStream {
@@ -31,7 +31,7 @@ fn block_full(content: TokenStream) -> Result<TokenStream> {
     rewrite_expr(block.into_token_stream())
 }
 
-fn expr_full(tokens: Tokens) -> Result<TokenStream> {
+pub fn expr_full(tokens: Tokens) -> Result<TokenStream> {
     let tokens = prep(tokens)?;
     rewrite_expr(tokens.into_iter().collect())
 }
@@ -72,7 +72,7 @@ pub fn prop_block(content: Tokens) -> Result<Group> {
     Ok(Group::new(Delimiter::Brace, out))
 }
 
-fn prep(tokens: Tokens) -> Result<Tokens> {
+pub fn prep(tokens: Tokens) -> Result<Tokens> {
     let mut out: Tokens = Vec::new();
     // 次の最上位の `{..}` が命題のブロック
     let mut block_next = false;
@@ -447,11 +447,28 @@ fn top_in(tokens: &[TokenTree]) -> Option<usize> {
         .position(|tt| matches!(tt, TokenTree::Ident(id) if id == "in"))
 }
 
+pub fn take_head(tokens: &[TokenTree], mut i: usize) -> Result<(Tokens, usize)> {
+    let mut head = Vec::new();
+    while i < tokens.len() {
+        if let Some((_, used)) = binding_at(tokens, i, &head)? {
+            head.extend_from_slice(&tokens[i..i + used]);
+            i += used;
+            continue;
+        }
+        if matches!(&tokens[i], TokenTree::Group(g) if g.delimiter() == Delimiter::Brace) {
+            return Ok((head, i));
+        }
+        head.push(tokens[i].clone());
+        i += 1;
+    }
+    Err(err(&head, "`{ .. }` is required"))
+}
+
 fn done(tokens: TokenStream) -> Tokens {
     quote!(#KRATE::__done!(#tokens)).into_iter().collect()
 }
 
-fn err(tokens: &[TokenTree], msg: &str) -> Error {
+pub fn err(tokens: &[TokenTree], msg: &str) -> Error {
     let span = tokens.first().map_or_else(Span::call_site, TokenTree::span);
     Error::new(span, msg)
 }

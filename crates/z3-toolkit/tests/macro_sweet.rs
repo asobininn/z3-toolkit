@@ -47,6 +47,23 @@ impl Layout {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Encodable)]
+enum Color {
+    Red,
+    Green,
+    White,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Encodable)]
+enum Person {
+    A,
+    B,
+    C,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Hint(u8);
+
 #[test]
 fn numbered_types() -> Result<(), Failure> {
     // decode ∘ encode = Some
@@ -258,4 +275,53 @@ fn prop_identities() {
     for (name, prop) in cases {
         assert!(valid(&truth, &prop).holds(), "{name}: {prop}");
     }
+}
+
+#[test]
+fn constraints_if() -> Result<(), Failure> {
+    let x = (0..=9).domain().fresh("x");
+    let y = (0..=9).domain().fresh("y");
+    let strict = true;
+    let mut s = Solver::new();
+    constraints!(s;
+        x == 7,
+        if strict { y != 0 },
+        if x > 5 { y == 1 } else { y == 2 },
+        let z = x + y;
+        z == 8,
+    );
+    assert_eq!(s.solve()?.get(&[x, y])?, [7, 1]);
+    Ok(())
+}
+
+#[test]
+fn zebra3() -> Result<(), Failure> {
+    use Color::*;
+    use Person::*;
+    let home = Person::all().equiv("home", &(0..3).domain());
+    let paint = (0..3).domain().equiv("paint", &Color::all());
+    let hints = [
+        prop!((home.to >> paint.to)[A] == Green).label(Hint(1)),
+        prop!(home.to[B] == 0).label(Hint(2)),
+        prop!(paint.inv[Green] == home.to[C] + 1).label(Hint(3)),
+        prop!(paint.to[0] != Red).label(Hint(4)),
+    ];
+
+    let mut s = Solver::new();
+    constraints!(s; for hint in &hints { hint });
+    assert_eq!(
+        s.solve()?.get(&home.to)?,
+        std::collections::BTreeMap::from([(A, 2), (B, 0), (C, 1)])
+    );
+
+    let mut s = Solver::new();
+    constraints!(s;
+        for hint in &hints { hint },
+        prop!((home.to >> paint.to)[B] == Green).label(Hint(9)),
+    );
+    match s.solve() {
+        Err(Failure::Unsat(core)) => assert!(core.of::<Hint>().contains(&Hint(9))),
+        other => panic!("unsat のはず: {other:?}"),
+    }
+    Ok(())
 }
