@@ -10,7 +10,7 @@ pub type Tokens = Vec<TokenTree>;
 pub fn uses() -> TokenStream {
     quote! {
         #[allow(unused_imports)]
-        use #KRATE::__private::{ToSym as _, __Idx as _};
+        use #KRATE::__private::{ToSym as _, __Idx as _, __Source as _};
         #[allow(unused_imports)]
         use #KRATE::Quantify as _;
     }
@@ -164,7 +164,7 @@ fn membership(mut tokens: Tokens) -> Result<Tokens> {
         let lhs = rewrite_expr(tokens[start..k].iter().cloned().collect())?;
         let rhs: TokenStream = tokens[k + 1..end].iter().cloned().collect();
         let span = tokens[k].span();
-        let expanded = done(quote_spanned!(span=> #KRATE::__private::__in(&(#lhs), &(#rhs))));
+        let expanded = done(quote_spanned!(span=> #KRATE::__private::__in(&(#lhs), (#rhs).__source())));
         tokens.splice(start..end, expanded);
     }
 }
@@ -328,10 +328,7 @@ fn generator(pat: Tokens, source: Tokens, span: Span) -> (TokenStream, TokenStre
     };
     let pat: TokenStream = pat.into_iter().collect();
     let source: TokenStream = source.into_iter().collect();
-    (
-        pat,
-        quote_spanned!(span=> #KRATE::__private::__src(&(#source)) #power),
-    )
+    (pat, quote_spanned!(span=> (#source).__source() #power))
 }
 
 /// ## Examples

@@ -3,8 +3,9 @@ use std::ops::Index;
 #[doc(hidden)]
 pub use crate::term::{pair, unpair};
 use crate::{
-    Dom, Domain, Encodable, IntoDomain, IntoSym, Join, Map, Optimizer, Ordered, Prop, Q,
-    Quantify, Set, Shape, Solver, Sort, Symbolic, Term, domain::Candidates,
+    Dom, Domain, Elems, Encodable, IntoDomain, IntoSym, Join, Map, Optimizer, Ordered, Prop, Q,
+    Quantify, Set, Shape, Solver, Sort, Symbolic, Term,
+    domain::{Candidates, Interval},
 };
 use z3::ast::Ast;
 #[doc(hidden)]
@@ -526,30 +527,41 @@ fn at_position<S: IntoSym + Clone>(items: &[S], i: &Term<i64>) -> S::Out {
 
 // ========================================
 
-/// A generator: `IntoDomain` values become domains, `&Set` stays a symbolic set.
+/// A generator, called as a method so autoderef reads it through any number of references
 pub trait __Source {
     type Src;
-    fn __src(self) -> Self::Src;
+    fn __source(&self) -> Self::Src;
 }
 
-impl<T: IntoDomain> __Source for T {
-    type Src = T::Domain;
-    fn __src(self) -> Self::Src {
+impl<D: Domain + Clone> __Source for D {
+    type Src = Dom<D>;
+    fn __source(&self) -> Self::Src {
         self.domain()
     }
 }
-impl<T: Shape + Ord> __Source for &Set<T> {
+impl<T: Shape + Ord> __Source for Set<T> {
     type Src = Set<T>;
-    fn __src(self) -> Self::Src {
+    fn __source(&self) -> Self::Src {
         self.clone()
     }
 }
 
-pub fn __src<'a, R: ?Sized>(source: &'a R) -> <&'a R as __Source>::Src
-where
-    &'a R: __Source,
-{
-    source.__src()
+macro_rules! source_by_ref {
+    ($([$($g:tt)*] $ty:ty => $out:ty;)*) => {$(
+        impl<$($g)*> __Source for $ty {
+            type Src = $out;
+            fn __source(&self) -> $out {
+                self.domain()
+            }
+        }
+    )*};
+}
+source_by_ref! {
+    [] std::ops::Range<i64> => Dom<Interval>;
+    [] std::ops::RangeInclusive<i64> => Dom<Interval>;
+    [T: Shape, const N: usize] [T; N] => Dom<Elems<T>>;
+    [T: Shape] [T] => Dom<Elems<T>>;
+    [T: Shape] Vec<T> => Dom<Elems<T>>;
 }
 
 pub fn __prop(value: impl Into<Prop>) -> Prop {
@@ -641,11 +653,8 @@ impl<T: Shape, D: Domain<Elem = T>> __Member<Dom<D>> for T {
     }
 }
 
-pub fn __in<'a, L: __Member<<&'a R as __Source>::Src>, R: ?Sized>(lhs: &L, rhs: &'a R) -> Prop
-where
-    &'a R: __Source,
-{
-    lhs.__member(&rhs.__src())
+pub fn __in<'a, L: __Member<R>, R>(lhs: &L, rhs: R) -> Prop {
+    lhs.__member(&rhs)
 }
 
 // ========================================
