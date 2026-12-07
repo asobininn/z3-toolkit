@@ -3,8 +3,8 @@ use std::ops::Index;
 #[doc(hidden)]
 pub use crate::term::{pair, unpair};
 use crate::{
-    Dom, Domain, Encodable, Finite, IntoDomain, IntoSym, Join, Map, Ordered, Prop, Q, Quantify,
-    Set, Shape, Sort, Symbolic, Term, domain::Candidates,
+    Dom, Domain, Encodable, Finite, IntoDomain, IntoSym, Join, Map, Optimizer, Ordered, Prop, Q,
+    Quantify, Set, Shape, Solver, Sort, Symbolic, Term, domain::Candidates,
 };
 #[doc(hidden)]
 pub use z3_toolkit_derive::{__constraints, __prop};
@@ -645,4 +645,87 @@ where
     &'a R: __Source,
 {
     lhs.__member(&rhs.__src())
+}
+
+// ========================================
+
+pub trait Sink {
+    fn __add(&mut self, prop: Prop);
+    fn __as_sink(&mut self) -> &mut dyn Sink
+    where
+        Self: Sized,
+    {
+        self
+    }
+}
+
+impl Sink for Solver {
+    fn __add(&mut self, prop: Prop) {
+        self.add(prop);
+    }
+}
+
+impl Sink for Optimizer {
+    fn __add(&mut self, prop: Prop) {
+        self.add(prop);
+    }
+}
+
+/// Collects the body of a symbolic `if` to assert as implications afterwards.
+#[derive(Default)]
+pub struct Collector(pub Vec<Prop>);
+impl Sink for Collector {
+    fn __add(&mut self, prop: Prop) {
+        self.0.push(prop);
+    }
+}
+
+/// A top-level `if`: an ordinary `if` on a host condition; on a symbolic one each item becomes
+/// c → p (¬c → p for `else`), losing its label
+pub trait AddIf {
+    fn __add_if(
+        self,
+        sink: &mut dyn Sink,
+        on_true: impl FnOnce(&mut dyn Sink),
+        on_false: impl FnOnce(&mut dyn Sink),
+    );
+}
+
+impl AddIf for bool {
+    fn __add_if(
+        self,
+        sink: &mut dyn Sink,
+        on_true: impl FnOnce(&mut dyn Sink),
+        on_false: impl FnOnce(&mut dyn Sink),
+    ) {
+        if self { on_true(sink) } else { on_false(sink) }
+    }
+}
+impl AddIf for Prop {
+    fn __add_if(
+        self,
+        sink: &mut dyn Sink,
+        on_true: impl FnOnce(&mut dyn Sink),
+        on_false: impl FnOnce(&mut dyn Sink),
+    ) {
+        let (mut then, mut other) = (Collector::default(), Collector::default());
+        on_true(&mut then);
+        on_false(&mut other);
+        for p in then.0 {
+            sink.__add(self.implies(p));
+        }
+        for p in other.0 {
+            sink.__add((!self.clone()).implies(p));
+        }
+    }
+}
+impl AddIf for Term<bool> {
+    fn __add_if(
+        self,
+        sink: &mut dyn Sink,
+        on_true: impl FnOnce(&mut dyn Sink),
+        on_false: impl FnOnce(&mut dyn Sink),
+    ) {
+        Prop::from(self).__add_if(sink, on_true, on_false);
+    }
 }

@@ -1,5 +1,29 @@
 use std::{any::Any, fmt::Debug, sync::Arc};
 
+use z3::ast::Bool;
+
+#[derive(Default)]
+pub(crate) struct Labels {
+    tracked: Vec<(Bool, Tag)>,
+}
+impl Labels {
+    pub(crate) fn tracker(&mut self, tag: Tag) -> Bool {
+        let tracker = Bool::fresh_const("label");
+        self.tracked.push((tracker.clone(), tag));
+        tracker
+    }
+
+    pub(crate) fn core(&self, core: &[Bool]) -> Core {
+        let tags = self
+            .tracked
+            .iter()
+            .filter(|(tracker, _)| core.iter().any(|c| c.ast_eq(tracker)))
+            .map(|(_, tag)| tag.clone())
+            .collect();
+        Core::new(tags)
+    }
+}
+
 pub trait Label: Copy + Debug + PartialEq + 'static {}
 
 impl<T: Copy + Debug + PartialEq + 'static> Label for T {}

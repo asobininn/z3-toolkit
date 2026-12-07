@@ -16,7 +16,8 @@ pub use domain::{
 pub use map::{Equiv, Map};
 pub use set::Set;
 pub use solver::{
-    Assertion, Check, Core, Failure, Label, Model, SolveAll, Solver, Tag, differs, equiv, valid,
+    Assertion, Check, Core, Failure, Label, Model, Optimizer, SolveAll, Solver, Tag, differs,
+    equiv, valid,
 };
 pub use term::{
     Arith, Encodable, IntoSym, IntoTerm, Join, Operand, Ordered, Prop, Q, Shape, Sort, Sym,
@@ -27,7 +28,7 @@ pub use z3_toolkit_derive::Encodable;
 pub mod prelude {
     pub use crate::{
         AllDomain, Bool, Check, Dom, Domain, Encodable, Equiv, Failure, Finite, Int, IntoDomain,
-        IntoSym, IntoTerm, Map, Model, Nat, Prop, Q, Quantify, Rat, Set, Solver, Sym, Symbolic,
-        Term, constraints, differs, equiv, prop, valid,
+        IntoSym, IntoTerm, Map, Model, Nat, Optimizer, Prop, Q, Quantify, Rat, Set, Solver, Sym,
+        Symbolic, Term, constraints, differs, equiv, prop, valid,
     };
 }

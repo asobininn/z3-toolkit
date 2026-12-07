@@ -1,3 +1,4 @@
+mod backend;
 mod check;
 mod failure;
 mod label;
@@ -7,83 +8,50 @@ use std::collections::HashSet;
 
 use z3::ast::{Bool, Dynamic};
 
+#[doc(hidden)]
+pub use backend::Backend;
 pub use check::{Check, equiv, valid};
 pub use failure::Failure;
 pub use label::{Core, Label, Tag};
 pub use model::{Model, differs};
 
-use crate::{Prop, Symbolic, Term, term::registry};
+use crate::{Arith, Prop, Symbolic, Term, term::registry};
 
 pub trait Assertion {
-    fn assert_into(self, solver: &mut Solver);
+    fn into_assertion(self) -> (Bool, Option<Tag>);
 }
 
 impl Assertion for Prop {
-    fn assert_into(self, solver: &mut Solver) {
-        solver.add_bool(self.ast().clone(), self.label_tag().cloned());
+    fn into_assertion(self) -> (Bool, Option<Tag>) {
+        (self.ast().clone(), self.label_tag().cloned())
     }
 }
 impl Assertion for &Prop {
-    fn assert_into(self, solver: &mut Solver) {
-        self.clone().assert_into(solver);
+    fn into_assertion(self) -> (Bool, Option<Tag>) {
+        self.clone().into_assertion()
     }
 }
 impl Assertion for Term<bool> {
-    fn assert_into(self, solver: &mut Solver) {
-        solver.add_bool(self.ast().clone(), None);
+    fn into_assertion(self) -> (Bool, Option<Tag>) {
+        (self.ast().clone(), None)
     }
 }
 impl Assertion for bool {
-    fn assert_into(self, solver: &mut Solver) {
-        solver.add_bool(Bool::from_bool(self), None);
+    fn into_assertion(self) -> (Bool, Option<Tag>) {
+        (Bool::from_bool(self), None)
     }
 }
 
-pub struct Solver {
-    inner: z3::Solver,
+/// Collects each variable's range once, on first appearance
+#[derive(Default)]
+pub(crate) struct Ranges {
     vars: HashSet<Dynamic>,
-    tracked: Vec<(Bool, Tag)>,
 }
-
-impl Default for Solver {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl Solver {
-    pub fn new() -> Self {
-        Self {
-            inner: z3::Solver::new(),
-            vars: HashSet::new(),
-            tracked: Vec::new(),
-        }
-    }
-
-    pub fn add(&mut self, assertion: impl Assertion) {
-        assertion.assert_into(self);
-    }
-
-    fn add_bool(&mut self, ast: Bool, tag: Option<Tag>) {
-        for range in self.background(&ast) {
-            self.inner.assert(&range);
-        }
-        match tag {
-            Some(tag) => {
-                // 名前はラベルから作らない(同じ命題を別のソルバーに入れてもぶつからない)
-                let tracker = Bool::fresh_const("label");
-                self.inner.assert_and_track(ast, &tracker);
-                self.tracked.push((tracker, tag));
-            }
-            None => self.inner.assert(&ast),
-        }
-    }
-
-    fn background(&mut self, ast: &Bool) -> Vec<Bool> {
+impl Ranges {
+    pub(crate) fn of(&mut self, ast: &impl z3::ast::Ast) -> Vec<Bool> {
         self.close(registry::consts(ast))
     }
-
-    fn close(&mut self, seeds: Vec<Dynamic>) -> Vec<Bool> {
+    pub(crate) fn close(&mut self, seeds: Vec<Dynamic>) -> Vec<Bool> {
         let mut out = Vec::new();
         let mut work = seeds;
         while let Some(var) = work.pop() {
@@ -99,33 +67,29 @@ impl Solver {
         }
         out
     }
+}
 
-    fn core(&self) -> Core {
-        let core = self.inner.get_unsat_core();
-        let tags = self
-            .tracked
-            .iter()
-            .filter(|(tracker, _)| core.iter().any(|c| c.ast_eq(tracker)))
-            .map(|(_, tag)| tag.clone())
-            .collect();
-        Core::new(tags)
+pub struct Solver<B: Backend = z3::Solver> {
+    inner: B,
+    ranges: Ranges,
+    labels: label::Labels,
+}
+
+pub type Optimizer = Solver<z3::Optimize>;
+
+impl Default for Solver {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Solver {
+    pub fn new() -> Self {
+        Self::with_backend()
     }
 
-    pub fn solve(&mut self) -> Result<Model, Failure> {
-        use z3::SatResult::*;
-        match self.inner.check() {
-            Sat => {
-                let model = self
-                    .inner
-                    .get_model()
-                    .ok_or_else(|| Failure::Unknown("There is no model".into()))?;
-                Ok(Model::new(model))
-            }
-            Unsat => Err(Failure::Unsat(self.core())),
-            Unknown => Err(Failure::Unknown(
-                self.inner.get_reason_unknown().unwrap_or_default(),
-            )),
-        }
+    pub fn optimizer() -> Optimizer {
+        Optimizer::with_backend()
     }
 
     pub fn solve_all(self) -> SolveAll {
@@ -141,6 +105,63 @@ impl Solver {
     }
 }
 
+impl Optimizer {
+    pub fn minimize<T: Arith>(&mut self, objective: &Term<T>) {
+        self.background(objective.ast());
+        self.inner.minimize(objective.ast());
+    }
+
+    pub fn maximize<T: Arith>(&mut self, objective: &Term<T>) {
+        self.background(objective.ast());
+        self.inner.maximize(objective.ast());
+    }
+}
+
+impl<B: Backend> Solver<B> {
+    fn with_backend() -> Self {
+        Self {
+            inner: B::create(),
+            ranges: Ranges::default(),
+            labels: label::Labels::default(),
+        }
+    }
+
+    pub fn add(&mut self, assertion: impl Assertion) {
+        let (ast, tag) = assertion.into_assertion();
+        self.background(&ast);
+        match tag {
+            Some(tag) => {
+                let tracker = self.labels.tracker(tag);
+                self.inner.assert_and_track(&ast, &tracker);
+            }
+            None => self.inner.assert(&ast),
+        }
+    }
+
+    fn background(&mut self, ast: &impl z3::ast::Ast) {
+        for range in self.ranges.of(ast) {
+            self.inner.assert(&range);
+        }
+    }
+
+    pub fn solve(&mut self) -> Result<Model, Failure> {
+        use z3::SatResult::*;
+        match self.inner.check() {
+            Sat => {
+                let model = self
+                    .inner
+                    .model()
+                    .ok_or_else(|| Failure::Unknown("There is no model".into()))?;
+                Ok(Model::new(model))
+            }
+            Unsat => Err(Failure::Unsat(self.labels.core(&self.inner.unsat_core()))),
+            Unknown => Err(Failure::Unknown(
+                self.inner.reason_unknown().unwrap_or_default(),
+            )),
+        }
+    }
+}
+
 pub struct SolveAll {
     solver: Solver,
     over: Option<Vec<Dynamic>>,
@@ -153,7 +174,7 @@ impl SolveAll {
         value.atoms(&mut atoms);
         self.over = Some(atoms.clone());
         let seeds = atoms.iter().flat_map(registry::consts).collect();
-        for range in self.solver.close(seeds) {
+        for range in self.solver.ranges.close(seeds) {
             self.solver.inner.assert(&range);
         }
         self
@@ -171,7 +192,7 @@ impl Iterator for SolveAll {
             Ok(model) => {
                 let atoms = match &self.over {
                     Some(atoms) => atoms.clone(),
-                    None => self.solver.vars.iter().cloned().collect(),
+                    None => self.solver.ranges.vars.iter().cloned().collect(),
                 };
                 let block = differs(&model, &DynAtoms(atoms));
                 self.solver.inner.assert(block.ast());
