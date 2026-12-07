@@ -1,6 +1,9 @@
 use std::{array::from_fn, fmt::Debug, marker::PhantomData, rc::Rc};
 
-use crate::{Domain, Encodable, Ordered, Prop, Shape, Sym, Symbolic, domain::Finite};
+use crate::{
+    Domain, Encodable, Ordered, Prop, Shape, Sym, Symbolic,
+    domain::{Finite, listing_by_elems},
+};
 
 /// A domain given by its elements S
 /// x ∈ S ⟺ ⋁_{e ∈ S} x = e
@@ -48,6 +51,9 @@ impl<T: Shape> Domain for Elems<T> {
     fn contains(&self, x: &Sym<Self::Elem>) -> Prop {
         T::contains_elems(x, &self.elems)
     }
+    fn listing(&self) -> Option<<Self::Elem as Shape>::Columns> {
+        listing_by_elems(self)
+    }
 }
 impl<T: Shape> Finite for Elems<T> {
     fn elems(&self) -> impl Iterator<Item = Self::Elem> {
@@ -70,6 +76,9 @@ impl Domain for Interval {
             return Prop::from(false);
         }
         x.ge(self.lo) & x.le(self.hi)
+    }
+    fn listing(&self) -> Option<<Self::Elem as Shape>::Columns> {
+        listing_by_elems(self)
     }
 }
 impl Finite for Interval {
@@ -102,6 +111,9 @@ impl<E: Encodable> Domain for All<E> {
     fn contains(&self, _x: &Sym<Self::Elem>) -> Prop {
         Prop::from(true)
     }
+    fn listing(&self) -> Option<<Self::Elem as Shape>::Columns> {
+        E::all_values()
+    }
 }
 impl<E: Encodable> Finite for All<E> {
     fn elems(&self) -> impl Iterator<Item = Self::Elem> {
@@ -112,10 +124,6 @@ impl<E: Encodable> Finite for All<E> {
             )
         });
         all.into_iter()
-    }
-
-    fn listing(&self) -> Option<<Self::Elem as Shape>::Columns> {
-        E::all_values()
     }
 }
 
@@ -132,6 +140,10 @@ impl<D: Domain, E: Domain> Domain for Product<D, E> {
     fn contains(&self, (x, y): &Sym<Self::Elem>) -> Prop {
         self.lhs.contains(x) & self.rhs.contains(y)
     }
+
+    fn listing(&self) -> Option<<Self::Elem as Shape>::Columns> {
+        Some((self.lhs.listing()?, self.rhs.listing()?))
+    }
 }
 impl<D: Finite, E: Finite> Finite for Product<D, E> {
     fn elems(&self) -> impl Iterator<Item = Self::Elem> {
@@ -142,9 +154,6 @@ impl<D: Finite, E: Finite> Finite for Product<D, E> {
     }
     fn columns(&self) -> <Self::Elem as Shape>::Columns {
         (self.lhs.columns(), self.rhs.columns())
-    }
-    fn listing(&self) -> Option<<Self::Elem as Shape>::Columns> {
-        Some((self.lhs.listing()?, self.rhs.listing()?))
     }
 }
 
@@ -158,6 +167,10 @@ impl<D: Domain> Domain for OffDiag<D> {
     type Elem = (D::Elem, D::Elem);
     fn contains(&self, (x, y): &Sym<Self::Elem>) -> Prop {
         self.base.contains(x) & self.base.contains(y) & !x.sym_eq(y)
+    }
+    fn listing(&self) -> Option<<Self::Elem as Shape>::Columns> {
+        let column = self.base.listing()?;
+        Some((column.clone(), column))
     }
 }
 impl<D: Finite> Finite for OffDiag<D> {
@@ -174,10 +187,6 @@ impl<D: Finite> Finite for OffDiag<D> {
     }
     fn columns(&self) -> <Self::Elem as Shape>::Columns {
         (self.base.columns(), self.base.columns())
-    }
-    fn listing(&self) -> Option<<Self::Elem as Shape>::Columns> {
-        let column = self.base.listing()?;
-        Some((column.clone(), column))
     }
 }
 
@@ -205,10 +214,18 @@ fn each_in<D: Domain>(base: &D, xs: &[Sym<D::Elem>]) -> Prop {
     Prop::all(xs.iter().map(|x| base.contains(x)))
 }
 
+fn each_listing<D: Domain, const N: usize>(base: &D) -> Option<[<D::Elem as Shape>::Columns; N]> {
+    let column = base.listing()?;
+    Some(from_fn(|_| column.clone()))
+}
+
 impl<D: Domain, const N: usize> Domain for Power<D, N> {
     type Elem = [D::Elem; N];
     fn contains(&self, xs: &Sym<Self::Elem>) -> Prop {
         each_in(&self.base, xs)
+    }
+    fn listing(&self) -> Option<<Self::Elem as Shape>::Columns> {
+        each_listing(&self.base)
     }
 }
 impl<D: Domain, const N: usize> Domain for Distinct<D, N> {
@@ -216,11 +233,17 @@ impl<D: Domain, const N: usize> Domain for Distinct<D, N> {
     fn contains(&self, xs: &Sym<Self::Elem>) -> Prop {
         each_in(&self.base, xs) & D::Elem::all_different(xs)
     }
+    fn listing(&self) -> Option<<Self::Elem as Shape>::Columns> {
+        each_listing(&self.base)
+    }
 }
 impl<T: Ordered + PartialEq, D: Domain<Elem = T>, const N: usize> Domain for Increasing<D, N> {
     type Elem = [T; N];
     fn contains(&self, xs: &Sym<Self::Elem>) -> Prop {
         each_in(&self.base, xs) & Prop::all(xs.windows(2).map(|x| x[0].lt(&x[1])))
+    }
+    fn listing(&self) -> Option<<Self::Elem as Shape>::Columns> {
+        each_listing(&self.base)
     }
 }
 
@@ -241,10 +264,6 @@ macro_rules! seq_finite {
             fn columns(&self) -> [<D::Elem as Shape>::Columns; N] {
                 let column = self.base.columns();
                 from_fn(|_| column.clone())
-            }
-            fn listing(&self) -> Option<[<D::Elem as Shape>::Columns; N]> {
-                let column = self.base.listing()?;
-                Some(from_fn(|_| column.clone()))
             }
         }
     };

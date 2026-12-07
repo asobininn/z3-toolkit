@@ -3,9 +3,10 @@ use std::ops::Index;
 #[doc(hidden)]
 pub use crate::term::{pair, unpair};
 use crate::{
-    Dom, Domain, Encodable, Finite, IntoDomain, IntoSym, Join, Map, Optimizer, Ordered, Prop, Q,
+    Dom, Domain, Encodable, IntoDomain, IntoSym, Join, Map, Optimizer, Ordered, Prop, Q,
     Quantify, Set, Shape, Solver, Sort, Symbolic, Term, domain::Candidates,
 };
+use z3::ast::Ast;
 #[doc(hidden)]
 pub use z3_toolkit_derive::{__constraints, __prop};
 
@@ -634,9 +635,9 @@ impl<T: Shape + Ord> __Member<Set<T>> for T {
         rhs.contains(self)
     }
 }
-impl<T: Shape, D: Finite<Elem = T>> __Member<Dom<D>> for T {
+impl<T: Shape, D: Domain<Elem = T>> __Member<Dom<D>> for T {
     fn __member(&self, rhs: &Dom<D>) -> Prop {
-        Prop::from(Finite::elems(rhs).any(|e| e == *self))
+        Prop::from_ast(rhs.contains(&Shape::lit(self)).ast().simplify())
     }
 }
 

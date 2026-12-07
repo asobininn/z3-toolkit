@@ -271,6 +271,13 @@ fn prop_identities() {
                 { i + j == 3 }
             },
         ),
+        ("3 ∈ [0, 9]", prop!(3 in 0..=9)),
+        ("5 ∈ ℕ", prop!(5 in Nat)),
+        ("-1 ∉ ℕ", prop!(!(-1 in Nat))),
+        (
+            "(1, 2) ∈ ℤ × [0, 2]",
+            prop!((1, 2) in Int.domain().product(0..=2)),
+        ),
     ];
     for (name, prop) in cases {
         assert!(valid(&truth, &prop).holds(), "{name}: {prop}");

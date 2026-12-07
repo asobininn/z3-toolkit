@@ -11,7 +11,7 @@ mod term;
 
 pub use domain::{
     AllDomain, Bool, Dom, Domain, Elems, Finite, Int, IntoDomain, Nat, Quantify, Rat,
-    contains_by_elems,
+    contains_by_elems, listing_by_elems,
 };
 pub use map::{Equiv, Map};
 pub use set::Set;

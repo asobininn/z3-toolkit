@@ -6,7 +6,7 @@ use std::{
 use crate::{
     Equiv, Map, Prop, Set, Shape, Sort, Sym, Term,
     domain::{
-        Declare, Distinct, Domain, Elems, Finite, Increasing, IntoDomain, OffDiag, Power, Product,
+        Distinct, Domain, Elems, Finite, Increasing, IntoDomain, OffDiag, Power, Product,
         auto_names, single_name, split_names,
     },
 };
@@ -35,6 +35,9 @@ impl<D: Domain> Domain for Dom<D> {
     fn contains(&self, x: &Sym<Self::Elem>) -> Prop {
         self.0.contains(x)
     }
+    fn listing(&self) -> Option<<Self::Elem as Shape>::Columns> {
+        self.0.listing()
+    }
 }
 
 impl<D: Finite> Finite for Dom<D> {
@@ -43,9 +46,6 @@ impl<D: Finite> Finite for Dom<D> {
     }
     fn columns(&self) -> <Self::Elem as Shape>::Columns {
         self.0.columns()
-    }
-    fn listing(&self) -> Option<<Self::Elem as Shape>::Columns> {
-        self.0.listing()
     }
 }
 
@@ -63,7 +63,7 @@ impl<D: Domain + Clone> IntoDomain for &D {
     }
 }
 
-impl<D: Declare> Dom<D> {
+impl<D: Domain> Dom<D> {
     pub fn fresh(&self, names: &str) -> Sym<D::Elem> {
         let names = split_names(names);
         let arity = D::Elem::arity();
@@ -115,7 +115,7 @@ impl<D: Finite> Dom<D> {
         Set::from_parts(keys, hits)
     }
 
-    pub fn fresh_map<V: Declare>(&self, name: &str, values: &Dom<V>) -> Map<D::Elem, Sym<V::Elem>>
+    pub fn fresh_map<V: Domain>(&self, name: &str, values: &Dom<V>) -> Map<D::Elem, Sym<V::Elem>>
     where
         D::Elem: Ord,
     {
@@ -136,29 +136,7 @@ impl<D: Finite> Dom<D> {
     }
 }
 
-impl<D: Finite + Clone> Dom<D> {
-    pub fn len(&self) -> usize {
-        self.0.elems().count()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.0.elems().next().is_none()
-    }
-
-    pub fn iter(&self) -> impl Iterator<Item = D::Elem> + '_ {
-        self.0.elems()
-    }
-
-    pub fn filter(&self, pred: impl Fn(&D::Elem) -> bool) -> Dom<Elems<D::Elem>> {
-        Dom(Elems::from_vec(self.iter().filter(|e| pred(e)).collect()))
-    }
-
-    /// Image under a known function:
-    /// f\[D\] = {f(x) | x ∈ D}
-    pub fn map<U: Shape>(&self, f: impl Fn(D::Elem) -> U) -> Dom<Elems<U>> {
-        Dom(Elems::new(self.iter().map(f)))
-    }
-
+impl<D: Domain + Clone> Dom<D> {
     /// D × E
     pub fn product<R: IntoDomain>(&self, other: R) -> Dom<Product<D, R::Domain>>
     where
@@ -168,23 +146,6 @@ impl<D: Finite + Clone> Dom<D> {
             lhs: self.0.clone(),
             rhs: other.domain(),
         })
-    }
-
-    /// Dependent product:
-    /// Σ_{i ∈ D} E(i) = {(i, j) | i ∈ D, j ∈ E(i)}
-    #[allow(clippy::type_complexity)]
-    pub fn sigma<R: IntoDomain>(
-        &self,
-        f: impl Fn(&D::Elem) -> R,
-    ) -> Dom<Elems<(D::Elem, <R::Domain as Domain>::Elem)>>
-    where
-        R::Domain: Finite,
-    {
-        let pairs = self.iter().flat_map(|i| {
-            let inner: Vec<_> = f(&i).domain().elems().collect();
-            inner.into_iter().map(move |j| (i.clone(), j))
-        });
-        Dom(Elems::from_vec(pairs.collect()))
     }
 
     pub fn power<const N: usize>(&self) -> Dom<Power<D, N>> {
@@ -211,9 +172,50 @@ impl<D: Finite + Clone> Dom<D> {
             base: self.0.clone(),
         })
     }
+}
+
+impl<D: Finite + Clone> Dom<D> {
+    pub fn len(&self) -> usize {
+        self.0.elems().count()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.elems().next().is_none()
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = D::Elem> + '_ {
+        self.0.elems()
+    }
+
+    pub fn filter(&self, pred: impl Fn(&D::Elem) -> bool) -> Dom<Elems<D::Elem>> {
+        Dom(Elems::from_vec(self.iter().filter(|e| pred(e)).collect()))
+    }
+
+    /// Image under a known function:
+    /// f\[D\] = {f(x) | x ∈ D}
+    pub fn map<U: Shape>(&self, f: impl Fn(D::Elem) -> U) -> Dom<Elems<U>> {
+        Dom(Elems::new(self.iter().map(f)))
+    }
 
     pub fn step_by(&self, step: usize) -> Dom<Elems<D::Elem>> {
         Dom(Elems::from_vec(self.iter().step_by(step).collect()))
+    }
+
+    /// Dependent product:
+    /// Σ_{i ∈ D} E(i) = {(i, j) | i ∈ D, j ∈ E(i)}
+    #[allow(clippy::type_complexity)]
+    pub fn sigma<R: IntoDomain>(
+        &self,
+        f: impl Fn(&D::Elem) -> R,
+    ) -> Dom<Elems<(D::Elem, <R::Domain as Domain>::Elem)>>
+    where
+        R::Domain: Finite,
+    {
+        let pairs = self.iter().flat_map(|i| {
+            let inner: Vec<_> = f(&i).domain().elems().collect();
+            inner.into_iter().map(move |j| (i.clone(), j))
+        });
+        Dom(Elems::from_vec(pairs.collect()))
     }
 }
 

@@ -16,6 +16,8 @@ pub trait Domain {
     type Elem: Shape;
 
     fn contains(&self, x: &Sym<Self::Elem>) -> Prop;
+    /// Candidates for splitting into cases in `match`, per column; None when unbounded
+    fn listing(&self) -> Option<<Self::Elem as Shape>::Columns>;
 }
 
 /// A domain with an explicit finite enumeration
@@ -25,11 +27,6 @@ pub trait Finite: Domain {
     fn columns(&self) -> <Self::Elem as Shape>::Columns {
         Self::Elem::columns(&self.elems().collect::<Vec<_>>())
     }
-
-    #[doc(hidden)]
-    fn listing(&self) -> Option<<Self::Elem as Shape>::Columns> {
-        Some(self.columns())
-    }
 }
 
 /// Default membership for finite domains
@@ -38,31 +35,9 @@ pub fn contains_by_elems<D: Finite + ?Sized>(domain: &D, x: &Sym<D::Elem>) -> Pr
     D::Elem::contains_elems(x, &domain.elems().collect::<Vec<_>>())
 }
 
-/// Domains that can mint variables
-#[doc(hidden)]
-pub trait Declare: Domain {
-    fn listing(&self) -> Option<<Self::Elem as Shape>::Columns>;
-}
-
-impl<D: Finite> Declare for D {
-    fn listing(&self) -> Option<<Self::Elem as Shape>::Columns> {
-        Finite::listing(self)
-    }
-}
-impl Declare for Int {
-    fn listing(&self) -> Option<<Self::Elem as Shape>::Columns> {
-        None
-    }
-}
-impl Declare for Nat {
-    fn listing(&self) -> Option<<Self::Elem as Shape>::Columns> {
-        None
-    }
-}
-impl Declare for Rat {
-    fn listing(&self) -> Option<<Self::Elem as Shape>::Columns> {
-        None
-    }
+/// Default listing for finite domains: the elements of D, per column
+pub fn listing_by_elems<D: Finite + ?Sized>(domain: &D) -> Option<<D::Elem as Shape>::Columns> {
+    Some(domain.columns())
 }
 
 pub trait IntoDomain {
@@ -92,6 +67,9 @@ impl Domain for Int {
     fn contains(&self, _: &Sym<Self::Elem>) -> Prop {
         Prop::from(true)
     }
+    fn listing(&self) -> Option<<Self::Elem as Shape>::Columns> {
+        None
+    }
 }
 
 /// The naturals ℕ = {x ∈ ℤ | x ≥ 0}
@@ -102,6 +80,9 @@ impl Domain for Nat {
     fn contains(&self, x: &Sym<Self::Elem>) -> Prop {
         x.ge(0)
     }
+    fn listing(&self) -> Option<<Self::Elem as Shape>::Columns> {
+        None
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -110,6 +91,9 @@ impl Domain for Rat {
     type Elem = Q;
     fn contains(&self, _: &Sym<Self::Elem>) -> Prop {
         Prop::from(true)
+    }
+    fn listing(&self) -> Option<<Self::Elem as Shape>::Columns> {
+        None
     }
 }
 
@@ -120,6 +104,9 @@ impl Domain for Bool {
     type Elem = bool;
     fn contains(&self, _: &Sym<Self::Elem>) -> Prop {
         Prop::from(true)
+    }
+    fn listing(&self) -> Option<<Self::Elem as Shape>::Columns> {
+        listing_by_elems(self)
     }
 }
 impl Finite for Bool {
