@@ -116,7 +116,12 @@ fn main() -> Result<(), Failure> {
     }
 
     let water = m.get(&drink.to)?[&Water];
-    let zebra = m.get(&pet.to)?[&Zebra];
-    println!("water: {:?}, zebra: {:?}", nations[&water], nations[&zebra]);
+    // Compose the bijections: pet → house → nation is "the owner of each pet".
+    let owner = pet.to.clone() >> nation.inv.clone();
+    println!(
+        "water: {:?}, zebra: {:?}",
+        nations[&water],
+        m.get(&owner[Zebra])?
+    );
     Ok(())
 }
