@@ -270,7 +270,7 @@ fn binding(op: &Ident, head: &Group, body: TokenStream) -> Result<TokenStream> {
         .reduce(|(prev, chain), (pat, src)| {
             let chain = quote_spanned!(span=> #chain.sigma(|__v: &_| {
                 #[allow(unused_variables)]
-                let #prev = ::core::clone::Clone::clone(__v);
+                let #prev = #KRATE::__private::ToSym::__sym(__v);
                 #src
             }));
             (quote!((#prev, #pat)), chain)
