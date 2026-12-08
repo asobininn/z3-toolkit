@@ -18,7 +18,7 @@ enum Witness {
 use Witness::*;
 
 fn main() -> Result<(), Failure> {
-    let [hundreds, tens, ones] = (0..9).domain().distinct().fresh("hundreds, tens, ones");
+    let [hundreds, tens, ones] = (0..=9).domain().distinct().fresh("hundreds, tens, ones");
     let code = (100..=999).domain().fresh("code");
 
     let mut s = Solver::new();
