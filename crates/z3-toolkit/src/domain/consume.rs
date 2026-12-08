@@ -18,7 +18,16 @@ pub(crate) mod sealed {
 impl<D: Finite> Candidates for D {
     type Elem = D::Elem;
     fn candidates(&self) -> Vec<(Self::Elem, Option<Prop>)> {
-        self.elems().map(|e| (e, None)).collect()
+        let elems: Vec<D::Elem> = self.elems().collect();
+        // i ≠ j ⇒ eᵢ ≠ eⱼ elems must not repeat
+        debug_assert!(
+            elems
+                .iter()
+                .enumerate()
+                .all(|(i, e)| !elems[..i].contains(e)),
+            "`Finite::elems` returned a duplicate element"
+        );
+        elems.into_iter().map(|e| (e, None)).collect()
     }
 }
 
