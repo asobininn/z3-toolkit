@@ -52,7 +52,7 @@ enum Drink {
 enum Smoke {
     OldGold,
     Kools,
-    Chesterfiled,
+    Chesterfield,
     LuckyStrike,
     Parliament,
 }
@@ -86,7 +86,7 @@ fn main() -> Result<(), Failure> {
         "8": color.to[Yellow] == smoke.to[Kools],
         "9": drink.to[Milk] == 2,
         "10": nation.to[Norwegian] == 0,
-        "11": smoke.to[Chesterfiled] - pet.to[Fox] in [-1, 1],
+        "11": smoke.to[Chesterfield] - pet.to[Fox] in [-1, 1],
         "12": smoke.to[Kools] - pet.to[Horse] in [-1, 1],
         "13": smoke.to[LuckyStrike] == drink.to[Juice],
         "14": nation.to[Japanese] == smoke.to[Parliament],
