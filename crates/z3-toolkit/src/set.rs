@@ -10,6 +10,19 @@ use crate::{
     Finite, IntoDomain, Map, Prop, Shape, Sort, Symbolic, Term, TermError, domain::Candidates,
 };
 
+/// S ⊆ U, by χ_S: U → 𝔹
+///
+/// A symbolic subset of a finite universe U.
+///
+/// 有限の全体集合 U の記号的な部分集合。
+///
+/// ## Examples
+/// ```
+/// # use z3_toolkit::prelude::*;
+/// let s = (1..=3).domain().fresh_set("s");
+/// let p = s.contains(&1) & s.contains(&3);
+/// assert!(valid(&p, &s.len().ge(2)).holds());
+/// ```
 #[derive(Clone)]
 pub struct Set<T> {
     map: Map<T, Term<bool>>,
@@ -28,14 +41,17 @@ impl<T: Shape + Ord> Set<T> {
         }
     }
 
+    /// U
     pub fn keys(&self) -> impl DoubleEndedIterator<Item = &T> + ExactSizeIterator {
         self.map.keys()
     }
 
+    /// χ_S
     pub fn as_map(&self) -> &Map<T, Term<bool>> {
         &self.map
     }
 
+    /// k ∈ S, where k ∉ U ⇒ ⊥
     pub fn contains(&self, key: &T) -> Prop {
         match self.map.get(key) {
             Some(hit) => hit.clone().into(),
@@ -43,7 +59,7 @@ impl<T: Shape + Ord> Set<T> {
         }
     }
 
-    /// Cardinality: ∣A∣ = Σ_{k ∈ U} ite(χ_A(k), 1, 0)
+    /// |S| = Σ_{k ∈ U} ite(χ_S(k), 1, 0)
     pub fn len(&self) -> Term<i64> {
         let ones = self
             .as_map()
@@ -57,7 +73,18 @@ impl<T: Shape + Ord> Set<T> {
         Prop::all(self.map.values().map(|hit| !hit.clone()))
     }
 
-    /// A ⊆ B ⇔ ⋀_{k ∈ U} χ_A(k) → χ_B(k)
+    /// S ⊆ T ⇔ ⋀_{k ∈ U} χ_S(k) → χ_T(k)
+    ///
+    /// ## Examples
+    /// ```
+    /// # use z3_toolkit::prelude::*;
+    /// let d = (1..=3).domain();
+    /// let (s, t) = (d.fresh_set("s"), d.fresh_set("t"));
+    /// assert!(valid(&Prop::from(true), &(s.clone() & t).is_subset(&s)).holds());
+    /// ```
+    ///
+    /// ## Panics
+    /// If the universes differ. / 全体集合が違うとき。
     pub fn is_subset(&self, other: &Set<T>) -> Prop {
         self.map.same_keys(&other.map);
         let pairs = self.map.values().zip(other.map.values());
@@ -74,6 +101,15 @@ impl<T: Shape + Ord> Set<T> {
 }
 
 impl<T: Sort + Ord> Set<T> {
+    /// t ∈ S, assuming t ∈ U
+    ///
+    /// ## Examples
+    /// ```
+    /// # use z3_toolkit::prelude::*;
+    /// let s = (1..=3).domain().fresh_set("s");
+    /// let t = (1..=3).domain().fresh("t");
+    /// assert!(valid(&(t.eq(2) & s.contains(&2)), &s.contains_term(&t)).holds());
+    /// ```
     pub fn contains_term(&self, x: &Term<T>) -> Prop {
         self.map.at(x).into()
     }
