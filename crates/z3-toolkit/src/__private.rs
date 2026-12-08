@@ -686,6 +686,10 @@ impl Sink for Optimizer {
 pub struct Collector(pub Vec<Prop>);
 impl Sink for Collector {
     fn __add(&mut self, prop: Prop) {
+        assert!(
+            prop.label_tag().is_none(),
+            "Labels can't be used under an `if` on a symbolic condition"
+        );
         self.0.push(prop);
     }
 }

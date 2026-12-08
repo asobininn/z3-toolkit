@@ -332,3 +332,21 @@ fn zebra3() -> Result<(), Failure> {
     }
     Ok(())
 }
+
+#[test]
+fn label_under_symbolic_if() {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    let x = (0..5).domain().fresh("x");
+    let cases: [(&str, Box<dyn Fn(&mut Solver)>, bool); 4] = [
+        ("c → \"p\": p", Box::new(|s| constraints!(s; if x > 1 { "p": x >= 3 })), true),
+        ("¬c → \"p\": p", Box::new(|s| constraints!(s; if x > 1 { x >= 3 } else { "p": x <= 1 })), true),
+        ("c → p", Box::new(|s| constraints!(s; if x > 1 { x >= 3 })), false),
+        ("host-side if", Box::new(|s| constraints!(s; if 1 < 2 { "p": x >= 3 })), false),
+    ];
+    for (name, add, panics) in cases {
+        let mut s = Solver::new();
+        let result = catch_unwind(AssertUnwindSafe(|| add(&mut s)));
+        assert_eq!(result.is_err(), panics, "{name}");
+    }
+}
