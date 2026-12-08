@@ -2,12 +2,35 @@ use z3::ast::{Bool, Dynamic};
 
 use crate::{Encodable, Prop, Q, Sort, Term, TermError, term::registry};
 
+/// Symbolic = `Term<T>` | `Prop` | Sᴺ | `Vec<S>` | S₁ × ... × Sₖ
+///
+/// Symbolic values that a model can read back.
+///
+/// モデルから読み戻せる記号の値。
+///
+/// ## Examples
+/// ```
+/// # use z3_toolkit::prelude::*;
+/// let x = Int.domain().fresh("x");
+/// assert!(valid(&x.eq(3), &x.sym_eq(&Term::lit(3))).holds());
+/// ```
 pub trait Symbolic: Clone {
     type Value;
 
+    /// ite(c, p, q), componentwise
+    ///
+    /// ## Panics
+    /// If two `Vec`s differ in length.
+    ///
+    /// 長さの違う `Vec` どうしのとき。
     fn ite(cond: &Bool, on_true: &Self, on_false: &Self) -> Self;
+    /// p = q, componentwise; ⇔ for `Prop`
     fn sym_eq(&self, rhs: &Self) -> Prop;
+    /// x ↦ m(x)
     fn read(&self, model: &z3::Model) -> Result<Self::Value, TermError>;
+    /// The atoms, left to right.
+    ///
+    /// 原子を左から順に。
     fn atoms(&self, out: &mut Vec<Dynamic>);
 }
 impl<T: Sort> Symbolic for Term<T> {
@@ -21,6 +44,12 @@ impl<T: Sort> Symbolic for Term<T> {
         self.eq(rhs)
     }
 
+    /// m(x), checked against x ∈ D
+    ///
+    /// ## Errors
+    /// [`TermError::OutOfDomain`] if m(x) ∉ D.
+    ///
+    /// m(x) ∉ D のとき [`TermError::OutOfDomain`]。
     fn read(&self, model: &z3::Model) -> Result<Self::Value, TermError> {
         let ast = self.ast();
         let value = model
@@ -47,6 +76,7 @@ impl Symbolic for Prop {
         Prop::from_ast(cond.ite(on_true.ast(), on_false.ast()))
     }
 
+    /// |p| ≠ |q| ⇒ ⊥
     fn sym_eq(&self, rhs: &Self) -> Prop {
         self.iff(rhs)
     }
@@ -153,6 +183,18 @@ tuple_symbolic!(A 0, B 1);
 tuple_symbolic!(A 0, B 1, C 2);
 tuple_symbolic!(A 0, B 1, C 2, D 3);
 
+/// into_sym(s) = ↑s, componentwise; `bool` ↦ `Prop`
+///
+/// Values liftable to a symbolic value.
+///
+/// 記号の値に持ち上げられる値。
+///
+/// ## Examples
+/// ```
+/// # use z3_toolkit::prelude::*;
+/// let [_, y] = [1, 2].into_sym();
+/// assert_eq!(y.to_string(), "2");
+/// ```
 pub trait IntoSym {
     type Out: Symbolic;
 

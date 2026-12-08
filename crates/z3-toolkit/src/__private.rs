@@ -653,7 +653,7 @@ impl<T: Shape, D: Domain<Elem = T>> __Member<Dom<D>> for T {
     }
 }
 
-pub fn __in<'a, L: __Member<R>, R>(lhs: &L, rhs: R) -> Prop {
+pub fn __in<L: __Member<R>, R>(lhs: &L, rhs: R) -> Prop {
     lhs.__member(&rhs)
 }
 

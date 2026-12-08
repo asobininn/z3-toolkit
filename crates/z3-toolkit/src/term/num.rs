@@ -8,17 +8,33 @@ use crate::{
     term::{IntoTerm, Ordered, Sort, Term, TermError, prop::Prop, registry_cases},
 };
 
-/// Rational number (ℚ)
+/// Rational number (ℚ), as i64 / i64
+///
+/// ## Examples
+/// ```
+/// # use z3_toolkit::prelude::*;
+/// assert_eq!(Q::new(1, 2).to_string(), "1/2");
+/// ```
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Q(pub Ratio<i64>);
 
 impl Q {
+    /// ## Examples
+    /// ```
+    /// # use z3_toolkit::prelude::*;
+    /// assert_eq!(Q::new(2, -4), Q::new(-1, 2));
+    /// ```
+    ///
+    /// ## Panics
+    /// If `den` = 0.
     pub fn new(num: i64, den: i64) -> Self {
         Self(Ratio::new(num, den))
     }
+    /// p / q ↦ p
     pub fn numer(&self) -> i64 {
         *self.0.numer()
     }
+    /// p / q ↦ q when q > 0
     pub fn denom(&self) -> i64 {
         *self.0.denom()
     }
@@ -45,12 +61,27 @@ impl Display for Q {
     }
 }
 
-/// Sorts with arithmetic operators (ℤ and ℚ)
+/// ℤ, ℚ with +, −, ·
+///
+/// Sorts with arithmetic operators.
+///
+/// 算術の演算子を持つソート。
+///
+/// ## Examples
+/// ```
+/// # use z3_toolkit::prelude::*;
+/// let x = Rat.domain().fresh("x");
+/// assert!(valid(&x.eq(Q::new(1, 2)), &(x.clone() + x).eq(1)).holds());
+/// ```
 pub trait Arith: Ordered {
     fn from_i64(value: i64) -> Self::Ast;
+    /// x + y
     fn add(lhs: &Self::Ast, rhs: &Self::Ast) -> Self::Ast;
+    /// x - y
     fn sub(lhs: &Self::Ast, rhs: &Self::Ast) -> Self::Ast;
+    /// x ⬝ y
     fn mul(lhs: &Self::Ast, rhs: &Self::Ast) -> Self::Ast;
+    /// -x
     fn neg(x: &Self::Ast) -> Self::Ast;
 }
 
@@ -85,8 +116,9 @@ impl Sort for i64 {
         ast.as_i64()
             .ok_or_else(|| TermError::Overflow(ast.to_string()))
     }
-    /// An interval needs two inequalities instead of n equalities:
     /// x ∈ {lo, ..., hi} ⇔ lo ≤ x ∧ x ≤ hi; otherwise x ∈ S ⇔ ⋁_{e ∈ S} x = e.
+    ///
+    /// An interval needs two inequalities instead of n equalities:
     fn contains_elems(x: &Term<Self>, elems: &[Self]) -> Prop {
         match interval(elems) {
             Some((lo, hi)) => x.ge(lo) & x.le(hi),
@@ -205,7 +237,7 @@ impl<E: Encodable> Sort for E {
 
     fn contains_elems(x: &Term<Self>, elems: &[Self]) -> Prop {
         let codes: Vec<i64> = elems.iter().map(|e| e.encode() as i64).collect();
-        if Self::count().is_some_and(|n| codes.len() == n && interval(&codes).is_some()) {
+        if Self::count().is_some_and(|n| interval(&codes) == Some((0, n as i64 - 1))) {
             return Prop::from(true);
         }
         i64::contains_elems(&x.encode(), &codes)
@@ -236,7 +268,11 @@ fn real(num: i64, den: i64) -> Real {
     Real::from_rational(num, den)
 }
 
-/// `Some((lo, hi))` iff the distinct values are exactly {lo, ..., hi}
+/// interval(S) = Some((lo, hi)) ⇔ set(S) = {lo, …, hi}
+///
+/// ```text
+/// interval([3, 1, 2, 2]) = Some((1, 3)),  interval([1, 3]) = None
+/// ```
 fn interval(elems: &[i64]) -> Option<(i64, i64)> {
     let mut sorted = elems.to_vec();
     sorted.sort_unstable();
@@ -290,7 +326,13 @@ impl From<i64> for Term<Q> {
 }
 
 impl<T: Arith> Term<T> {
-    /// Absolute value: |x| = ite(x ≥ 0, x, -x)
+    /// |x| = ite(x ≥ 0, x, -x)
+    ///
+    /// ## Examples
+    /// ```
+    /// # use z3_toolkit::prelude::*;
+    /// assert!(equiv(&Term::lit(-3).abs(), &Term::lit(3)).holds());
+    /// ```
     pub fn abs(&self) -> Self {
         let zero = Term::from_ast(T::from_i64(0));
         self.ge(zero).ite(self.clone(), -self.clone())
@@ -308,17 +350,35 @@ impl Term<i64> {
 }
 
 impl Term<Q> {
-    /// Floor; Z3 `to_int` is ⌊x⌋ = max{n ∈ ℤ | n ≤ x}
+    /// ⌊x⌋ = max{n ∈ ℤ | n ≤ x}
+    ///
+    /// # Examples
+    /// ```
+    /// # use z3_toolkit::prelude::*;
+    /// assert!(equiv(&Term::lit(Q::new(-3, 2)).floor(), &Term::lit(-2)).holds());
+    /// ```
     pub fn floor(&self) -> Term<i64> {
         Term::from_ast(self.ast().to_int())
     }
 
-    /// Ceiling: ⌈x⌉ = −⌊−x⌋, since n ≤ −x < n + 1 ⟹ −n − 1 < x ≤ −n
+    /// ⌈x⌉ = −⌊−x⌋, since n ≤ −x < n + 1 ⟹ −n − 1 < x ≤ −n
+    ///
+    /// # Examples
+    /// ```
+    /// # use z3_toolkit::prelude::*;
+    /// assert!(equiv(&Term::lit(Q::new(-3, 2)).ceil(), &Term::lit(-1)).holds());
+    /// ```
     pub fn ceil(&self) -> Term<i64> {
         -(-self.clone()).floor()
     }
 
-    /// Rounding toward zero: trunc(x) = ite(x ≥ 0, ⌊x⌋, ⌈x⌉)
+    /// trunc(x) = ite(x ≥ 0, ⌊x⌋, ⌈x⌉)
+    ///
+    /// # Examples
+    /// ```
+    /// # use z3_toolkit::prelude::*;
+    /// assert!(equiv(&Term::lit(Q::new(-3, 2)).trunc(), &Term::lit(-1)).holds());
+    /// ```
     pub fn trunc(&self) -> Term<i64> {
         self.ge(0).ite(self.floor(), self.ceil())
     }
@@ -330,6 +390,11 @@ impl Term<Q> {
 }
 
 impl<E: Encodable> Term<E> {
+    /// ↑e ↦ ↑encode(e)
+    ///
+    /// The code as an integer term.
+    ///
+    /// 番号を整数の項として取り出す。
     pub fn encode(&self) -> Term<i64> {
         Term::from_ast(self.ast().clone())
     }

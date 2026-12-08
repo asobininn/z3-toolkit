@@ -7,6 +7,18 @@ use crate::{
     term::num::{Arith, Q},
 };
 
+/// operand(v) = ↑v, operand(x) = x
+///
+/// Right-hand operands of arithmetic.
+///
+/// 算術の右の被演算子。
+///
+/// ## Examples
+/// ```
+/// # use z3_toolkit::prelude::*;
+/// let x = Int.domain().fresh("x");
+/// assert!(valid(&x.eq(2), &(x.clone() + 1).eq(3)).holds());
+/// ```
 pub trait Operand {
     type Sort: Arith;
     fn operand(self) -> Term<Self::Sort>;
@@ -31,9 +43,24 @@ impl Operand for Q {
     }
 }
 
+/// ℤ ⊔ ℤ = ℤ, ℤ ⊔ ℚ = ℚ ⊔ ℤ = ℚ ⊔ ℚ = ℚ
+///
+/// The common sort of two operands.
+///
+/// 二つの被演算子の共通のソート。
+///
+/// ## Examples
+/// ```
+/// # use z3_toolkit::prelude::*;
+/// let x = Int.domain().fresh("x");
+/// let y: Term<Q> = x.clone() + Q::new(1, 2);
+/// assert!(valid(&x.eq(1), &y.eq(Q::new(3, 2))).holds());
+/// ```
 pub trait Join<R: Arith>: Arith {
     type Out: Arith;
+    /// ℤ ↪ ℚ when needed
     fn lift_lhs(lhs: Term<Self>) -> Term<Self::Out>;
+    /// ℤ ↪ ℚ when needed
     fn lift_rhs(rhs: Term<R>) -> Term<Self::Out>;
 }
 
@@ -116,6 +143,17 @@ arith_op!(Add, add);
 arith_op!(Sub, sub);
 arith_op!(Mul, mul);
 
+/// x / y ∈ ℚ
+///
+/// Always rational, even for ℤ / ℤ; x / 0 is unspecified.
+///
+/// ℤ / ℤ でも結果は ℚ。x / 0 の値は決まらない。
+///
+/// ## Examples
+/// ```
+/// # use z3_toolkit::prelude::*;
+/// assert!(equiv(&(Term::lit(7) / 2), &Term::lit(Q::new(7, 2))).holds());
+/// ```
 impl<L, R: Operand> Div<R> for Term<L>
 where
     L: Join<Q, Out = Q>,

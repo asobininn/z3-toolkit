@@ -9,21 +9,47 @@ use crate::{Prop, Sort, Symbolic, Term, term::registry};
 /// Sym(Tᴺ) = Sym(T)ᴺ
 pub type Sym<T> = <T as Shape>::Sym;
 
-/// Types usable as domain elements
+/// Shape = T: Sort | A × B | Tᴺ
+///
+/// Types usable as domain elements.
+///
+/// ドメインの要素にできる型。
+///
+/// ## Examples
+/// ```
+/// # use z3_toolkit::Shape;
+/// // arity([i64 × bool]³) = 3 · (1 + 1)
+/// assert_eq!(<[(i64, bool); 3]>::arity(), 6);
 pub trait Shape: Clone + PartialEq + Debug + 'static {
     type Sym: Symbolic;
+    /// Columns(A × B) = Columns(A) × Columns(B)
+    ///
+    /// The elements split per atom.
+    ///
+    /// 原子ごとに分けた要素。
     type Columns: Clone;
 
+    /// v ↦ ↑v, componentwise
     fn lit(&self) -> Self::Sym;
+    /// arity(T: Sort) = 1, arity(A × B) = arity(A) + arity(B), arity(Tᴺ) = N · arity(T)
     fn arity() -> usize;
+    /// Fresh constants, one name per atom.
+    ///
+    /// 原子ごとに名前を1つ取る新しい定数。
     fn new_sym(names: &[&str]) -> Self::Sym;
+    /// [(p₁, q₁), (p₂, q₂)] ↦ ([p₁, p₂], [q₁, q₂]), deduplicated per column
     fn columns(elems: &[Self]) -> Self::Columns;
+    /// Registers the domain and the elements of each atom.
+    ///
+    /// 各原子のドメインと要素を登録する。
     fn declare(sym: &Self::Sym, membership: &Bool, columns: Option<&Self::Columns>);
 
+    /// x ∈ S ⇔ ⋁_{e ∈ S} x = ↑e
     fn contains_elems(x: &Self::Sym, elems: &[Self]) -> Prop {
         Prop::any(elems.iter().map(|e| x.sym_eq(&e.lit())))
     }
 
+    /// ⋀_{i<j} xᵢ ≠ xⱼ
     fn all_different(xs: &[Self::Sym]) -> Prop {
         let mut props = Vec::new();
         for (i, lhs) in xs.iter().enumerate() {
