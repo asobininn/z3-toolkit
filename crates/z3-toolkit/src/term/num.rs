@@ -16,7 +16,7 @@ impl Q {
     pub fn new(num: i64, den: i64) -> Self {
         Self(Ratio::new(num, den))
     }
-    pub fn number(&self) -> i64 {
+    pub fn numer(&self) -> i64 {
         *self.0.numer()
     }
     pub fn denom(&self) -> i64 {
@@ -133,7 +133,7 @@ impl Sort for Q {
         Real::new_const(name)
     }
     fn lit(&self) -> Self::Ast {
-        real(self.number(), self.denom())
+        real(self.numer(), self.denom())
     }
     fn read_ast(ast: &Self::Ast) -> Result<Self, TermError> {
         let (num, den) = ast
@@ -318,7 +318,7 @@ impl Term<Q> {
         -(-self.clone()).floor()
     }
 
-    /// Rouding toward zero: trunc(x) = ite(x ≥ 0, ⌊x⌋, ⌈x⌉)
+    /// Rounding toward zero: trunc(x) = ite(x ≥ 0, ⌊x⌋, ⌈x⌉)
     pub fn trunc(&self) -> Term<i64> {
         self.ge(0).ite(self.floor(), self.ceil())
     }
