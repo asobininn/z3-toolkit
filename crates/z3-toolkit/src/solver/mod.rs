@@ -200,12 +200,32 @@ impl Optimizer {
 }
 
 impl<B: Backend> Solver<B> {
-    /// The raw `z3::Solver` or `z3::Optimize`, for features this crate doesn't wrap.
+    /// Hands over the raw `z3::Solver` or `z3::Optimize`, for features this crate doesn't wrap. ✅
     ///
-    /// ラップしていない機能のための、生の `z3::Solver` か `z3::Optimize`。
-    /// TODO
-    pub fn inner(&self) -> &B {
-        &self.inner
+    /// ラップしていない機能のために、生の `z3::Solver` か `z3::Optimize` を渡す。
+    ///
+    /// ## Examples
+    /// ```
+    /// # use z3_toolkit::prelude::*;
+    /// let x = (1..=3).domain().fresh("x");
+    /// let mut s = Solver::optimizer();
+    /// s.add(x.ne(3));
+    /// let raw = s.into_inner();
+    /// raw.assert_soft(x.eq(3).ast(), 1, None); // MaxSAT
+    /// raw.assert_soft(x.eq(2).ast(), 1, None);
+    /// raw.check(&[]);
+    /// let m = Model::new(raw.get_model().unwrap());
+    /// assert_eq!(m.get(&x)?, 2);
+    /// # Ok::<_, Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// Ranges and labels added so far stay in effect. Variables first mentioned afterwards get
+    /// no range, so bring them in with [`add`](Self::add) before handing over.
+    ///
+    /// それまでに加えた範囲とラベルはそのまま効く。渡した後に初めて書いた変数には範囲が付かない
+    /// ので、渡す前に [`add`](Self::add) で持ち込んでおく。
+    pub fn into_inner(self) -> B {
+        self.inner
     }
 
     fn with_backend() -> Self {
