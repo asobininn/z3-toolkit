@@ -55,6 +55,11 @@ impl Assertion for bool {
         (Bool::from_bool(self), None)
     }
 }
+impl Assertion for Bool {
+    fn into_assertion(self) -> (Bool, Option<Tag>) {
+        (self, None)
+    }
+}
 
 /// close(S) = ranges of S, and transitively of the variables in them
 ///
@@ -195,6 +200,14 @@ impl Optimizer {
 }
 
 impl<B: Backend> Solver<B> {
+    /// The raw `z3::Solver` or `z3::Optimize`, for features this crate doesn't wrap.
+    ///
+    /// ラップしていない機能のための、生の `z3::Solver` か `z3::Optimize`。
+    /// TODO
+    pub fn inner(&self) -> &B {
+        &self.inner
+    }
+
     fn with_backend() -> Self {
         Self {
             inner: B::create(),
