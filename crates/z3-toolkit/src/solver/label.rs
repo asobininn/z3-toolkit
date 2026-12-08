@@ -24,6 +24,16 @@ impl Labels {
     }
 }
 
+/// A label for unsat cores; `&'static str` and enums are typical.
+///
+/// unsat core 用のラベル。`&'static str` や enum がよく使われる。
+///
+/// ## Examples
+/// ```
+/// # use z3_toolkit::prelude::*;
+/// let p = Prop::from(true).label("p");
+/// assert!(p.label_tag().is_some());
+/// ```
 pub trait Label: Copy + Debug + PartialEq + 'static {}
 
 impl<T: Copy + Debug + PartialEq + 'static> Label for T {}
@@ -38,6 +48,9 @@ impl<L: Label> DynLabel for L {
     }
 }
 
+/// A label with its type erased.
+///
+/// 型を消したラベル。
 #[derive(Clone)]
 pub struct Tag(Arc<dyn DynLabel>);
 
@@ -46,6 +59,15 @@ impl Tag {
         Self(Arc::new(label))
     }
 
+    /// `Some(label)` if it is an `L`
+    ///
+    /// ## Examples
+    /// ```
+    /// # use z3_toolkit::Tag;
+    /// let tag = Tag::new("p");
+    /// assert_eq!(tag.get::<&str>(), Some("p"));
+    /// assert_eq!(tag.get::<i32>(), None);
+    /// ```
     pub fn get<L: Label>(&self) -> Option<L> {
         self.0.as_any().downcast_ref::<L>().copied()
     }
@@ -57,7 +79,22 @@ impl Debug for Tag {
     }
 }
 
-/// An unsat core: labelled assertions whose conjunction is unsat (not necessarily minimal).
+/// ⋀_{p ∈ core} p ⊨ ⊥, not necessarily minimal
+///
+/// The labeled assertions in an unsat core.
+///
+/// unsat core に含まれる、ラベル付きの制約。
+///
+/// ## Examples
+/// ```
+/// # use z3_toolkit::prelude::*;
+/// let x = Int.domain().fresh("x");
+/// let mut s = Solver::new();
+/// s.add(x.gt(3).label("big"));
+/// s.add(x.lt(2).label("small"));
+/// let Err(Failure::Unsat(core)) = s.solve() else { panic!() };
+/// assert!(core.of::<&str>().contains(&"big"));
+/// ```
 #[derive(Clone, Debug, Default)]
 pub struct Core {
     tags: Vec<Tag>,
@@ -68,10 +105,16 @@ impl Core {
         Self { tags }
     }
 
+    /// The labels of type `L`.
+    ///
+    /// 型が `L` のラベル。
     pub fn of<L: Label>(&self) -> Vec<L> {
         self.tags.iter().filter_map(Tag::get).collect()
     }
 
+    /// All the labels.
+    ///
+    /// 全てのラベル。
     pub fn tags(&self) -> &[Tag] {
         &self.tags
     }

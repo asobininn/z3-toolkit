@@ -7,8 +7,11 @@ mod sealed {
     impl Sealed for z3::Optimize {}
 }
 
-/// `Solver<B>` の中身。外からは実装できない。
+/// `z3::Solver` or `z3::Optimize`
+///
 /// The engine inside `Solver<B>`; sealed.
+///
+/// `Solver<B>` の中身。外からは実装できない。
 #[doc(hidden)]
 pub trait Backend: sealed::Sealed {
     fn create() -> Self;

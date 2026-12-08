@@ -17,7 +17,21 @@ pub use model::{Model, differs};
 
 use crate::{Arith, Prop, Symbolic, Term, term::registry};
 
+/// `Prop`, `&Prop`, `Term<bool>`, `bool`
+///
+/// What a solver accepts.
+///
+/// ソルバが受け取れるもの。
+///
+/// ## Examples
+/// ```
+/// # use z3_toolkit::prelude::*;
+/// let mut s = Solver::new();
+/// s.add(true);
+/// assert!(s.solve().is_ok());
+/// ```
 pub trait Assertion {
+    /// (φ, label)
     fn into_assertion(self) -> (Bool, Option<Tag>);
 }
 
@@ -42,7 +56,15 @@ impl Assertion for bool {
     }
 }
 
-/// Collects each variable's range once, on first appearance
+/// close(S) = ranges of S, and transitively of the variables in them
+///
+/// Collects each variable's range once, on first appearance.
+///
+/// 各変数の範囲を、初めて現れたときに1回だけ集める。
+///
+/// ```text
+/// of(x + y) = [1 ≤ x ≤ 3, 0 ≤ y],  then of(x) = []
+/// ```
 #[derive(Default)]
 pub(crate) struct Ranges {
     vars: HashSet<Dynamic>,
@@ -69,12 +91,30 @@ impl Ranges {
     }
 }
 
+/// A solver that adds each variable's range automatically.
+///
+/// 変数の範囲を自動で加えるソルバ。
+///
+/// ## Examples
+/// ```
+/// # use z3_toolkit::prelude::*;
+/// let x = (1..=3).domain().fresh("x");
+/// let mut s = Solver::new();
+/// s.add(x.gt(2));
+/// assert_eq!(s.solve()?.get(&x)?, 3);
+/// # Ok::<_, Box<dyn std::error::Error>>(())
+/// ```
 pub struct Solver<B: Backend = z3::Solver> {
     inner: B,
     ranges: Ranges,
     labels: label::Labels,
 }
 
+/// `Solver<z3::Optimize>`
+///
+/// A solver with objectives; made by [`Solver::optimizer`].
+///
+/// 目的関数を持つソルバ。[`Solver::optimizer`] から作る。
 pub type Optimizer = Solver<z3::Optimize>;
 
 impl Default for Solver {
@@ -92,6 +132,20 @@ impl Solver {
         Optimizer::with_backend()
     }
 
+    /// m₁, m₂, ... with mᵢ₊₁ ⊨ differs(m₁) ∧ ... ∧ differs(mᵢ)
+    ///
+    /// All models, over every variable seen so far.
+    ///
+    /// これまでに現れた全ての変数について、全てのモデル。
+    ///
+    /// ## Examples
+    /// ```
+    /// # use z3_toolkit::prelude::*;
+    /// let x = (1..=3).domain().fresh("x");
+    /// let mut s = Solver::new();
+    /// s.add(x.ne(2));
+    /// assert_eq!(s.solve_all().count(), 2);
+    /// ```
     pub fn solve_all(self) -> SolveAll {
         SolveAll {
             solver: self,
@@ -100,17 +154,40 @@ impl Solver {
         }
     }
 
+    /// The assertions in SMT-LIB 2.
+    ///
+    /// SMT-LIB 2 形式の制約。
     pub fn to_smt2(&self) -> String {
         self.inner.to_smt2()
     }
 }
 
 impl Optimizer {
+    /// min f
+    ///
+    /// The ranges of the objective's variables are added too.
+    ///
+    /// 目的関数の変数の範囲も加える。
     pub fn minimize<T: Arith>(&mut self, objective: &Term<T>) {
         self.background(objective.ast());
         self.inner.minimize(objective.ast());
     }
 
+    /// max f
+    ///
+    /// The ranges of the objective's variables are added too.
+    ///
+    /// 目的関数の変数の範囲も加える。
+    ///
+    /// ## Examples
+    /// ```
+    /// # use z3_toolkit::prelude::*;
+    /// let x = (1..=3).domain().fresh("x");
+    /// let mut s = Solver::optimizer();
+    /// s.maximize(&x);
+    /// assert_eq!(s.solve()?.get(&x)?, 3);
+    /// # Ok::<_, Box<dyn std::error::Error>>(())
+    /// ```
     pub fn maximize<T: Arith>(&mut self, objective: &Term<T>) {
         self.background(objective.ast());
         self.inner.maximize(objective.ast());
@@ -126,6 +203,22 @@ impl<B: Backend> Solver<B> {
         }
     }
 
+    /// φ ∧ ranges(φ)
+    ///
+    /// A labeled `Prop` is tracked for the unsat core.
+    ///
+    /// ラベル付きの `Prop` は unsat core のために追跡する。
+    ///
+    /// ## Examples
+    /// ```
+    /// # use z3_toolkit::prelude::*;
+    /// let x = Int.domain().fresh("x");
+    /// let mut s = Solver::new();
+    /// s.add(x.gt(3).label("big"));
+    /// s.add(x.lt(2).label("small"));
+    /// let Err(Failure::Unsat(core)) = s.solve() else { panic!() };
+    /// assert_eq!(core.of::<&str>().len(), 2);
+    /// ```
     pub fn add(&mut self, assertion: impl Assertion) {
         let (ast, tag) = assertion.into_assertion();
         self.background(&ast);
@@ -138,12 +231,25 @@ impl<B: Backend> Solver<B> {
         }
     }
 
+    /// Asserts the ranges of the variables in `ast` not yet seen.
+    ///
+    /// `ast` の中のまだ見ていない変数の範囲を加える。
+    ///
+    /// ```text
+    /// background(x < y) ⇒ assert(1 ≤ x ≤ 3), assert(1 ≤ y ≤ 3)
+    /// ```
     fn background(&mut self, ast: &impl z3::ast::Ast) {
         for range in self.ranges.of(ast) {
             self.inner.assert(&range);
         }
     }
 
+    /// m ⊨ φ
+    ///
+    /// ## Errors
+    /// [`Failure::Unsat`] with the labels in the core, or [`Failure::Unknown`].
+    ///
+    /// core の中のラベル付きの [`Failure::Unsat`]、または [`Failure::Unknown`]。
     pub fn solve(&mut self) -> Result<Model, Failure> {
         use z3::SatResult::*;
         match self.inner.check() {
@@ -162,6 +268,9 @@ impl<B: Backend> Solver<B> {
     }
 }
 
+/// The iterator of [`Solver::solve_all`].
+///
+/// [`Solver::solve_all`] のイテレータ。
 pub struct SolveAll {
     solver: Solver,
     over: Option<Vec<Dynamic>>,
@@ -169,6 +278,20 @@ pub struct SolveAll {
 }
 
 impl SolveAll {
+    /// Models that differ only in `value`
+    ///
+    /// Enumerates over the atoms of `value` instead of every variable.
+    ///
+    /// 全ての変数の代わりに `value` の原子だけで列挙する。
+    ///
+    /// ## Examples
+    /// ```
+    /// # use z3_toolkit::prelude::*;
+    /// let [x, y] = (1..=3).domain().power::<2>().fresh("x y");
+    /// let mut s = Solver::new();
+    /// s.add(x.lt(y.clone()));
+    /// assert_eq!(s.solve_all().over(&x).count(), 2);
+    /// ```
     pub fn over<S: Symbolic>(mut self, value: &S) -> SolveAll {
         let mut atoms = Vec::new();
         value.atoms(&mut atoms);
@@ -181,6 +304,9 @@ impl SolveAll {
     }
 }
 
+/// Stops at unsat, or after yielding an error.
+///
+/// unsat で止まる。エラーを返した後も止まる。
 impl Iterator for SolveAll {
     type Item = Result<Model, Failure>;
 
@@ -210,6 +336,9 @@ impl Iterator for SolveAll {
     }
 }
 
+/// Raw atoms as a [`Symbolic`], for [`differs`].
+///
+/// [`differs`] に渡すための、生の原子の [`Symbolic`]。
 #[derive(Clone)]
 struct DynAtoms(Vec<Dynamic>);
 
