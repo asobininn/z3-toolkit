@@ -11,6 +11,16 @@ use crate::{
     },
 };
 
+/// A domain with the builder methods.
+///
+/// 組み立てのメソッドを持つドメイン。
+///
+/// ## Examples
+/// ```
+/// # use z3_toolkit::prelude::*;
+/// let odd = (1..=5).domain().filter(|x| x % 2 == 1);
+/// assert_eq!(odd.iter().collect::<Vec<_>>(), [1, 3, 5]);
+/// ```
 #[derive(Clone)]
 pub struct Dom<D>(D);
 
@@ -64,6 +74,22 @@ impl<D: Domain + Clone> IntoDomain for &D {
 }
 
 impl<D: Domain> Dom<D> {
+    /// x ∈ D
+    ///
+    /// A fresh variable in D; one space-separated name per atom.
+    ///
+    /// D の新しい変数。名前は原子ごとに1つ、空白区切り。
+    ///
+    /// ## Examples
+    /// ```
+    /// # use z3_toolkit::prelude::*;
+    /// let [x, y] = (1..=3).domain().power::<2>().fresh("x y");
+    /// assert!(valid(&x.eq(3), &(x + y).ge(4)).holds());
+    /// ```
+    ///
+    /// ## Panics
+    /// If the number of names differs from the arity.
+    ///
     pub fn fresh(&self, names: &str) -> Sym<D::Elem> {
         let names = split_names(names);
         let arity = D::Elem::arity();
@@ -75,6 +101,18 @@ impl<D: Domain> Dom<D> {
         self.fresh_with(&names, self.0.listing().as_ref())
     }
 
+    /// [x₀, ..., xₙ₋₁], xᵢ ∈ D
+    ///
+    /// n fresh variables named `name0`, `name1`, ... .
+    ///
+    /// `name0`, `name1`, ... という名前の新しい変数を n 個。
+    ///
+    /// ## Examples
+    /// ```
+    /// # use z3_toolkit::prelude::*;
+    /// let xs = (1..=3).domain().fresh_n("x", 2);
+    /// assert_eq!(xs[1].to_string(), "x1");
+    /// ```
     pub fn fresh_n(&self, name: &str, n: usize) -> Vec<Sym<D::Elem>> {
         let name = single_name(name);
         let listing = self.0.listing();
@@ -102,6 +140,18 @@ impl<D: Domain> Dom<D> {
 }
 
 impl<D: Finite> Dom<D> {
+    /// S ⊆ D
+    ///
+    /// A fresh subset of D.
+    ///
+    /// D の新しい部分集合。
+    ///
+    /// ## Examples
+    /// ```
+    /// # use z3_toolkit::prelude::*;
+    /// let s = (1..=3).domain().fresh_set("s");
+    /// assert!(valid(&s.contains(&2), &s.len().ge(1)).holds());
+    /// ```
     pub fn fresh_set(&self, name: &str) -> Set<D::Elem>
     where
         D::Elem: Ord,
@@ -115,6 +165,19 @@ impl<D: Finite> Dom<D> {
         Set::from_parts(keys, hits)
     }
 
+    /// f: D → V
+    ///
+    /// A fresh function from D to V, one variable per key.
+    ///
+    /// D から V への新しい関数。キーごとに変数を1つ作る。
+    ///
+    /// ## Examples
+    /// ```
+    /// # use z3_toolkit::prelude::*;
+    /// let f = (1..=3).domain().fresh_map("f", &(0..=9).domain());
+    /// // f(1) = 9 ⊨ f(1) + f(2) ≥ 9, since f(2) ∈ [0, 9]
+    /// assert!(valid(&f[1].eq(9), &(f[1].clone() + f[2].clone()).ge(9)).holds());
+    /// ```
     pub fn fresh_map<V: Domain>(&self, name: &str, values: &Dom<V>) -> Map<D::Elem, Sym<V::Elem>>
     where
         D::Elem: Ord,
@@ -138,6 +201,12 @@ impl<D: Finite> Dom<D> {
 
 impl<D: Domain + Clone> Dom<D> {
     /// D × E
+    ///
+    /// ## Examples
+    /// ```
+    /// # use z3_toolkit::prelude::*;
+    /// assert_eq!((1..=2).domain().product([true, false]).len(), 4);
+    /// ```
     pub fn product<R: IntoDomain>(&self, other: R) -> Dom<Product<D, R::Domain>>
     where
         R::Domain: Finite,
@@ -148,25 +217,56 @@ impl<D: Domain + Clone> Dom<D> {
         })
     }
 
+    /// Dᴺ
+    ///
+    /// ## Examples
+    /// ```
+    /// # use z3_toolkit::prelude::*;
+    /// assert_eq!((1..=3).domain().power::<2>().len(), 9);
+    /// ```
     pub fn power<const N: usize>(&self) -> Dom<Power<D, N>> {
         Dom(Power {
             base: self.0.clone(),
         })
     }
 
+    /// {x ∈ Dᴺ | i ≠ j ⇒ xᵢ ≠ xⱼ}
+    ///
+    /// ## Examples
+    /// ```
+    /// # use z3_toolkit::prelude::*;
+    /// assert_eq!((1..=3).domain().distinct::<2>().len(), 6);
+    /// ```
     pub fn distinct<const N: usize>(&self) -> Dom<Distinct<D, N>> {
         Dom(Distinct {
             base: self.0.clone(),
         })
     }
 
+    /// {x ∈ Dᴺ | x₁ < ... < xₙ}
+    ///
+    /// ## Examples
+    /// ```
+    /// # use z3_toolkit::prelude::*;
+    /// let [x, y] = (1..=3).domain().increasing::<2>().fresh("x y");
+    /// // x = 2 ⊨ y = 3, since x < y ≤ 3
+    /// assert!(valid(&x.eq(2), &y.eq(3)).holds());
+    /// ```
     pub fn increasing<const N: usize>(&self) -> Dom<Increasing<D, N>> {
         Dom(Increasing {
             base: self.0.clone(),
         })
     }
 
-    // Pairs where i ≠ j.
+    /// {(x, y) ∈ D² | x ≠ y}
+    ///
+    /// ## Examples
+    /// ```
+    /// # use z3_toolkit::prelude::*;
+    /// let (x, y) = (1..=2).domain().off_diag().fresh("x y");
+    /// // x = 1 ⊨ y = 2, since x ≠ y
+    /// assert!(valid(&x.eq(1), &y.eq(2)).holds());
+    /// ```
     pub fn off_diag(&self) -> Dom<OffDiag<D>> {
         Dom(OffDiag {
             base: self.0.clone(),
@@ -175,6 +275,7 @@ impl<D: Domain + Clone> Dom<D> {
 }
 
 impl<D: Finite + Clone> Dom<D> {
+    /// ∣D∣
     pub fn len(&self) -> usize {
         self.0.elems().count()
     }
@@ -187,22 +288,54 @@ impl<D: Finite + Clone> Dom<D> {
         self.0.elems()
     }
 
+    /// {x ∈ D | p(x)}
+    ///
+    /// ## Examples
+    /// ```
+    /// # use z3_toolkit::prelude::*;
+    /// assert_eq!((1..=5).domain().filter(|x| x % 2 == 0).len(), 2);
+    /// ```
     pub fn filter(&self, pred: impl Fn(&D::Elem) -> bool) -> Dom<Elems<D::Elem>> {
         Dom(Elems::from_vec(self.iter().filter(|e| pred(e)).collect()))
     }
 
-    /// Image under a known function:
     /// f\[D\] = {f(x) | x ∈ D}
+    ///
+    /// ## Examples
+    /// ```
+    /// # use z3_toolkit::prelude::*;
+    /// let d = [-1, 1, 2].domain().map(|x: i64| x * x);
+    /// assert_eq!(d.iter().collect::<Vec<_>>(), [1, 4]);
+    /// ```
     pub fn map<U: Shape>(&self, f: impl Fn(D::Elem) -> U) -> Dom<Elems<U>> {
         Dom(Elems::new(self.iter().map(f)))
     }
 
+    /// {e₀, eₖ, e₂ₖ, ...}
+    ///
+    /// ## Examples
+    /// ```
+    /// # use z3_toolkit::prelude::*;
+    /// let d = (1..=5).domain().step_by(2);
+    /// assert_eq!(d.iter().collect::<Vec<_>>(), [1, 3, 5]);
+    /// ```
     pub fn step_by(&self, step: usize) -> Dom<Elems<D::Elem>> {
         Dom(Elems::from_vec(self.iter().step_by(step).collect()))
     }
 
     /// Dependent product:
     /// Σ_{i ∈ D} E(i) = {(i, j) | i ∈ D, j ∈ E(i)}
+    ///
+    /// The dependent product.
+    ///
+    /// 依存する直積。
+    ///
+    /// ## Examples
+    /// ```
+    /// # use z3_toolkit::prelude::*;
+    /// let d = (1..=3).domain().sigma(|&i| 1..i);
+    /// assert_eq!(d.iter().collect::<Vec<_>>(), [(2, 1), (3, 1), (3, 2)]);
+    /// ```
     #[allow(clippy::type_complexity)]
     pub fn sigma<R: IntoDomain>(
         &self,
@@ -220,8 +353,21 @@ impl<D: Finite + Clone> Dom<D> {
 }
 
 impl<A: Sort + Ord, D: Finite<Elem = A>> Dom<D> {
-    /// A bijection D ≃ E, linked by channeling: to(k) = u ⇔ inv(u) = k.
-    /// With to : D → E and inv: E → D both total, this makes them mutually inverse.
+    /// to: D ≃ E, to(k) = u ⇔ inv(u) = k
+    ///
+    /// A fresh bijection; `to` and `inv` are total, so they are mutually inverse.
+    ///
+    /// 新しい全単射。`to` と `inv` はどちらも全域なので互いに逆。
+    ///
+    /// ## Examples
+    /// ```
+    /// # use z3_toolkit::prelude::*;
+    /// let e = [1, 2].domain().equiv("e", &[10, 20].domain());
+    /// assert!(valid(&e.to[1].eq(20), &e.inv[10].eq(2)).holds());
+    /// ```
+    ///
+    /// ## Panics
+    /// If ∣D∣ ≠ ∣E∣.
     pub fn equiv<B: Sort + Ord, E: Finite<Elem = B>>(
         &self,
         name: &str,

@@ -5,8 +5,11 @@ use crate::{
     domain::{Finite, listing_by_elems},
 };
 
-/// A domain given by its elements S
-/// x ∈ S ⟺ ⋁_{e ∈ S} x = e
+/// x ∈ S ⇔ ⋁_{e ∈ S} x = ↑e
+///
+/// A domain given by its elements, without duplicates.
+///
+/// 要素で与えるドメイン。重複はない。
 pub struct Elems<T> {
     elems: Rc<[T]>,
 }
@@ -26,6 +29,13 @@ impl<T: Debug> Debug for Elems<T> {
 }
 
 impl<T: Shape> Elems<T> {
+    /// {e₁, ..., eₙ}, deduplicated in first-seen order
+    ///
+    /// ## Examples
+    /// ```
+    /// # use z3_toolkit::Elems;
+    /// assert_eq!(Elems::new([3, 1, 3]).as_slice(), [3, 1]);
+    /// ```
     pub fn new(elems: impl IntoIterator<Item = T>) -> Elems<T> {
         Self::from_vec(elems.into_iter().fold(Vec::new(), |mut unique, e| {
             if !unique.contains(&e) {
@@ -61,8 +71,11 @@ impl<T: Shape> Finite for Elems<T> {
     }
 }
 
-/// The integer interval [lo, hi]:
-/// x ∈ [lo, hi] ⇔ lo ≤ x ≤ hi (⊥ when lo > hi)
+/// x ∈ [lo, hi] ⇔ lo ≤ x ≤ hi, where [lo, hi] = ∅ if lo > hi
+///
+/// Made by `lo..=hi` or `lo..hi`.
+///
+/// `lo..=hi` か `lo..hi` から作る。
 #[derive(Debug, Clone, Copy)]
 pub struct Interval {
     pub lo: i64,
@@ -87,7 +100,16 @@ impl Finite for Interval {
     }
 }
 
-/// All values of a closed type (⊤ when 0 ≤ x < n)
+/// x ∈ All ⇔ ⊤, since 0 ≤ x < n is intrinsic
+///
+/// All values of a closed type; made by [`AllDomain::all`](crate::AllDomain::all).
+///
+/// 閉じた型の全ての値。[`AllDomain::all`](crate::AllDomain::all) から作る。
+///
+/// ## Panics
+/// Enumerating an open type.
+///
+/// 開いた型の要素を列挙したとき。
 pub struct All<E>(PhantomData<E>);
 
 impl<E> All<E> {
@@ -127,8 +149,11 @@ impl<E: Encodable> Finite for All<E> {
     }
 }
 
-/// Product:
 /// (x, y) ∈ D × E ⇔ x ∈ D ∧ y ∈ E
+///
+/// Made by [`Dom::product`](crate::Dom::product).
+///
+/// [`Dom::product`](crate::Dom::product) から作る。
 #[derive(Clone)]
 pub struct Product<D, E> {
     pub(crate) lhs: D,
@@ -157,8 +182,11 @@ impl<D: Finite, E: Finite> Finite for Product<D, E> {
     }
 }
 
-/// Off-diagonal pairs:
 /// (x, y) ∈ offDiag(D) ⇔ x ∈ D ∧ y ∈ D ∧ x ≠ y
+///
+/// Made by [`Dom::off_diag`](crate::Dom::off_diag).
+///
+/// [`Dom::off_diag`](crate::Dom::off_diag) から作る。
 #[derive(Clone)]
 pub struct OffDiag<D> {
     pub(crate) base: D,
@@ -190,30 +218,42 @@ impl<D: Finite> Finite for OffDiag<D> {
     }
 }
 
-/// Injective tuples (Fin N ↪ D):
-/// ⋀ᵢ xᵢ ∈ D ∧ ⋀_{i<j} xᵢ ≠ xⱼ.
+/// x ∈ Distinct(D) ⇔ ⋀ᵢ xᵢ ∈ D ∧ ⋀_{i<j} xᵢ ≠ xⱼ, i.e. Fin N ↪ D
+///
+/// Made by [`Dom::distinct`](crate::Dom::distinct).
+///
+/// [`Dom::distinct`](crate::Dom::distinct) から作る。
 #[derive(Clone)]
 pub struct Distinct<D, const N: usize> {
     pub(crate) base: D,
 }
 
-/// Power: \vec{x} ∈ Dᴺ ⇔ ⋀ᵢ xᵢ ∈ D
+/// x ∈ Dᴺ ⇔ ⋀ᵢ xᵢ ∈ D
+///
+/// Made by [`Dom::power`](crate::Dom::power).
+///
+/// [`Dom::power`](crate::Dom::power) から作る。
 #[derive(Clone)]
 pub struct Power<D, const N: usize> {
     pub(crate) base: D,
 }
 
-/// Strictly increasing tuples:
-/// ⋀ᵢ xᵢ ∈ D ∧ x₁ < x₂ < ... < xₙ
+/// x ∈ Increasing(D) ⇔ ⋀ᵢ xᵢ ∈ D ∧ x₁ < x₂ < ... < xₙ
+///
+/// Made by [`Dom::increasing`](crate::Dom::increasing).
+///
+/// [`Dom::increasing`](crate::Dom::increasing) から作る。
 #[derive(Clone)]
 pub struct Increasing<D, const N: usize> {
     pub(crate) base: D,
 }
 
+/// ⋀ᵢ xᵢ ∈ D
 fn each_in<D: Domain>(base: &D, xs: &[Sym<D::Elem>]) -> Prop {
     Prop::all(xs.iter().map(|x| base.contains(x)))
 }
 
+/// [listing(D); N]
 fn each_listing<D: Domain, const N: usize>(base: &D) -> Option<[<D::Elem as Shape>::Columns; N]> {
     let column = base.listing()?;
     Some(from_fn(|_| column.clone()))
@@ -281,7 +321,13 @@ seq_finite!(
 
 fn keep_order<T>(_: &mut Vec<T>) {}
 
-/// Enumerates index sequences in {0, ..., len -1}ⁿ whose every prefix satisfies `keep` (prefix pruning)
+/// {ix ∈ {0, ..., len − 1}ⁿ | every prefix of ix satisfies keep}
+///
+/// Prunes by prefix. / 接頭辞で枝刈りする。
+///
+/// ```text
+/// index_seqs(2, 2, ⊤) = [[0, 0], [0, 1], [1, 0], [1, 1]]
+/// ```
 fn index_seqs(len: usize, n: usize, keep: impl Fn(&[usize]) -> bool) -> Vec<Vec<usize>> {
     (0..n).fold(vec![Vec::new()], |out, _| {
         out.into_iter()
