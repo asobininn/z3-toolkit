@@ -162,7 +162,6 @@ impl From<bool> for Prop {
         Prop::from_ast(Bool::from_bool(value))
     }
 }
-
 impl From<Term<bool>> for Prop {
     fn from(value: Term<bool>) -> Self {
         Prop {
@@ -171,10 +170,17 @@ impl From<Term<bool>> for Prop {
         }
     }
 }
-
 impl From<&Prop> for Prop {
     fn from(value: &Prop) -> Self {
         value.clone()
+    }
+}
+impl From<Bool> for Prop {
+    fn from(value: Bool) -> Self {
+        Prop {
+            ast: value.into(),
+            label: None,
+        }
     }
 }
 
