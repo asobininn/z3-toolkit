@@ -2,16 +2,38 @@
 //!
 //! Each move fills a jug, empties one, or pours one into the other until it is full or empty.
 
-use z3::{
-    Optimize,
-    ast::{Bool, Int},
-};
 use z3_toolkit::prelude::*;
 
-// `[small, large]`
-type Jugs = [Int; 2];
-// Amounts after a move, and the move's label.
-type Step = ([i64; 2], &'static str);
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Encodable)]
+enum Move {
+    FillSmall,
+    FillLarge,
+    EmptySmall,
+    EmptyLarge,
+    SmallToLarge,
+    LargeToSmall,
+}
+use Move::*;
+
+impl Move {
+    fn label(self) -> &'static str {
+        match self {
+            FillSmall => "fill small",
+            FillLarge => "fill large",
+            EmptySmall => "empty small",
+            EmptyLarge => "empty large",
+            SmallToLarge => "small -> large",
+            LargeToSmall => "large -> small",
+        }
+    }
+}
+
+struct Jugs<T> {
+    small: T,
+    large: T,
+}
+
+type Path = Vec<(&'static str, Jugs<i64>)>;
 
 struct Puzzle {
     small: i64,
@@ -20,57 +42,60 @@ struct Puzzle {
 }
 
 impl Puzzle {
-    // One move from `current` to `next`, labeled by what was done.
-    fn step(&self, current: &Jugs, next: &Jugs) -> Bool {
-        let [small, large] = current;
-        let [small_next, large_next] = next;
-        let to_large = min(small, lin!(self.large - large));
-        let to_small = min(large, lin!(self.small - small));
-        constraint!(any {
-            "fill small" @ all { small_next == self.small, large_next == large },
-            "fill large" @ all { small_next == small, large_next == self.large },
-            "empty small" @ all { small_next == 0, large_next == large },
-            "empty large" @ all { small_next == small, large_next == 0 },
-            "small -> large" @ all { small_next == small - to_large, large_next == large + to_large },
-            "large -> small" @ all { small_next == small + to_small, large_next == large - to_small },
+    fn step(&self, mv: &Term<Move>, now: Jugs<&Term<i64>>, next: Jugs<&Term<i64>>) -> Prop {
+        prop!(match mv {
+            FillSmall => { next.small == self.small, next.large == now.large },
+            FillLarge => { next.small == now.small, next.large == self.large },
+            EmptySmall => { next.small == 0, next.large == now.large },
+            EmptyLarge => { next.small == now.small, next.large == 0 },
+            SmallToLarge => {
+                let poured = now.small.min(self.large - now.large);
+                next.small == now.small - poured,
+                next.large == now.large + poured
+            },
+            LargeToSmall => {
+                let poured = now.large.min(self.small - now.small);
+                next.small == now.small + poured,
+                next.large == now.large - poured
+            },
         })
     }
 
-    fn reached(&self, jugs: &Jugs) -> Bool {
-        let [small, large] = jugs;
-        constraint!(small == self.target || large == self.target)
-    }
+    fn shortest(&self, limit: i64) -> Result<Option<Path>, Failure> {
+        let turns = (0..=limit).domain();
+        let small = turns.fresh_map("small", &(0..=self.small).domain());
+        let large = turns.fresh_map("large", &(0..=self.large).domain());
+        let moves = (0..limit).domain().fresh_map("move", &Move::all());
+        let goal = turns.fresh("goal");
+        let at = |t: i64| Jugs {
+            small: &small[t],
+            large: &large[t],
+        };
 
-    // The states and moves of a shortest solution, or `None` if there's none within `moves_limit`.
-    fn shortest(&self, moves_limit: usize) -> Result<Option<Vec<Step>>, Failure> {
-        let states: Vec<Jugs> = fresh_n("jug", moves_limit + 1);
-        let moves: Vec<Bool> = (0..moves_limit)
-            .map(|turn| self.step(&states[turn], &states[turn + 1]))
-            .collect();
-        let [goal_turn] = ints("goal_turn");
-        let [small, large] = &states[0];
-
-        let opt = Optimize::new();
-        constraints! { opt;
-            small == 0, large == 0,
-            goal_turn in 0..=moves_limit,
-            for turn in 0..moves_limit {
-                { turn < goal_turn } implies { moves[turn] }
-            }
-            self.reached(&states.at(&goal_turn)),
-        }
-        opt.minimize(&goal_turn);
+        let mut opt = Solver::optimizer();
+        constraints!(opt;
+            small[0] == 0,
+            large[0] == 0,
+            forall(t in 0..limit, if t < goal) {
+                self.step(&moves[t], at(t), at(t + 1))
+            },
+            small[goal] == self.target || large[goal] == self.target,
+        );
+        opt.minimize(&goal);
 
         let m = match opt.solve() {
             Ok(m) => m,
-            Err(Failure::Unsat { .. }) => return Ok(None),
+            Err(Failure::Unsat(..)) => return Ok(None),
             Err(e) => return Err(e),
         };
-        let goal_turn: usize = m.get_as(&goal_turn)?;
-        let mut path = vec![(m.get(&states[0])?, "start")];
-        for turn in 0..goal_turn {
-            let done = m.labels(&moves[turn])?;
-            path.push((m.get(&states[turn + 1])?, done[0]));
+        let (small, large, moves) = (m.get(&small)?, m.get(&large)?, m.get(&moves)?);
+        let at = |t: i64| Jugs {
+            small: small[&t],
+            large: large[&t],
+        };
+        let mut path = vec![("start", at(0))];
+        for t in 0..m.get(&goal)? {
+            path.push((moves[&t].label(), at(t + 1)));
         }
         Ok(Some(path))
     }
@@ -82,14 +107,14 @@ fn main() -> Result<(), Failure> {
         large: 5,
         target: 4,
     };
-    let Some(states) = puzzle.shortest(20)? else {
+    let Some(path) = puzzle.shortest(20)? else {
         println!("no solution");
         return Ok(());
     };
-    for (turn, ([small, large], done)) in states.iter().enumerate() {
+    for (turn, (done, jugs)) in path.iter().enumerate() {
         println!(
-            "{turn}: {done:<15} {}L={small}, {}L={large}",
-            puzzle.small, puzzle.large
+            "{turn}: {done:<15} {}L={}, {}L={}",
+            puzzle.small, jugs.small, puzzle.large, jugs.large
         );
     }
     Ok(())

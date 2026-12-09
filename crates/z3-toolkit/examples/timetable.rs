@@ -1,33 +1,39 @@
 //! Fit four meetings into four one-hour slots. The rules conflict,
 //! and the unsat core names the ones that can't all hold.
 
-use z3::Solver;
 use z3_toolkit::prelude::*;
 
-fn main() -> Result<(), Failure> {
-    const N: usize = 4;
-    let names = ["standup", "design", "review", "retro"];
-    let slots = ints::<N>("slot");
-    let [standup, design, review, retro] = &slots;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Encodable)]
+enum Meeting {
+    Standup,
+    Design,
+    Review,
+    Retro,
+}
+use Meeting::*;
 
-    let s = Solver::new();
-    constraints! { s;
-        for slot in &slots { slot in 0..N }
-        distinct(&slots),
-        "standup first": standup == 0,
-        "design in the morning" : design < 2,
-        "review after design": review > design,
-        "review before lunch": review < 2,
-        "retro last": retro == 3,
-    }
+fn main() -> Result<(), Failure> {
+    // meeting ≃ slot
+    let slot = Meeting::all().equiv("slot", &(0..4).domain());
+
+    let mut s = Solver::new();
+    constraints!(s;
+        "standup first": slot.to[Standup] == 0,
+        "design in the morning": slot.to[Design] < 2,
+        "review after design": slot.to[Review] > slot.to[Design],
+        "review before lunch": slot.to[Review] < 2,
+        "retro last": slot.to[Retro] == 3,
+    );
+
     match s.solve() {
         Ok(m) => {
-            let slots: [usize; N] = m.get_as(&slots)?;
-            for (name, slot) in names.iter().zip(slots) {
-                println!("{}:00 {name}", 9 + slot);
+            for (meeting, slot) in m.get(&slot.to)? {
+                println!("{}:00 {meeting:?}", 9 + slot);
             }
         }
-        Err(Failure::Unsat { core }) => println!("conflicting rules: [{}]", core.join(", ")),
+        Err(Failure::Unsat(core)) => {
+            println!("conflicting rules: [{}]", core.of::<&str>().join(", "));
+        }
         Err(e) => return Err(e),
     }
     Ok(())

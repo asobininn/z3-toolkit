@@ -7,37 +7,42 @@
 //!
 //! The culprit always lies, and exactly two of the other three tell the truth.
 
-use z3::Solver;
 use z3_toolkit::prelude::*;
 
-fn main() -> Result<(), Failure> {
-    const N: usize = 4;
-    let names = ["Alice", "Bob", "Carol", "Dave"];
-    let guilty = bools::<N>("guilty");
-    let [alice, bob, carol, _] = &guilty;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Encodable)]
+enum Suspect {
+    Alice,
+    Bob,
+    Carol,
+    Dave,
+}
+use Suspect::*;
 
-    let dave_says = constraint!(exactly(1) { alice, bob });
-    let says = [
-        constraint!(!bob),
-        constraint!(carol),
-        constraint!(!dave_says),
-        dave_says,
-    ];
-
-    let s = Solver::new();
-    constraints! { s;
-        exactly(1) { for g in &guilty { g } }
-        exactly(2) { for claim in &says { claim } }
-        for i in 0..N { { guilty[i] } implies { !says[i] }  }
+impl Suspect {
+    fn says(self, culprit: &Term<Suspect>) -> Prop {
+        match self {
+            Alice => prop!(culprit != Bob),
+            Bob => prop!(culprit == Carol),
+            Carol => !Self::says(Dave, culprit),
+            Dave => prop!(culprit in [Alice, Bob]),
+        }
     }
+}
 
-    let model = s.solve()?;
-    let guilty: [bool; N] = model.get(&guilty)?;
-    let says: [bool; N] = model.get(&says)?;
-    for i in 0..N {
-        let role = if guilty[i] { "culprit" } else { "innocent" };
-        let claim = if says[i] { "true" } else { "false" };
-        println!("{}: {role}, says {claim}", names[i]);
+fn main() -> Result<(), Failure> {
+    let culprit = Suspect::all().fresh("culprit");
+
+    let mut s = Solver::new();
+    constraints!(s;
+        !culprit.by_cases(|who| who.says(&culprit)),
+        exactly(2, who in Suspect::all()) { who.says(&culprit) },
+    );
+
+    let m = s.solve()?;
+    let found = m.get(&culprit)?;
+    for who in Suspect::all().iter() {
+        let role = if who == found { "culprit" } else { "innocent" };
+        println!("{who:?}: {role}, says {}", m.get(&who.says(&culprit))?);
     }
     Ok(())
 }

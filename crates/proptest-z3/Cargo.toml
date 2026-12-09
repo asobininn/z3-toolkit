@@ -8,10 +8,9 @@ readme = "./README.md"
 keywords = ["z3", "smt", "proptest", "testing"]
 categories = ["development-tools::testing"]
 edition.workspace = true
-authors.workspace = true
 license.workspace = true
 
 [dependencies]
 proptest = "^1"
 z3 = "0.21"
-z3-toolkit = { version = "0.3.1", path = "../z3-toolkit" }
+z3-toolkit = { version = "0.3.1" }

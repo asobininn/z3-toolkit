@@ -5,33 +5,33 @@
 //! - Carol didn't win, and Dave didn't come last.
 //! - Carol finished exactly one second ahead of Dave.
 
-use z3::Solver;
 use z3_toolkit::prelude::*;
 
-fn main() -> Result<(), Failure> {
-    const N: usize = 4;
-    let [alice, bob, carol, dave]: [usize; N] = [0, 1, 2, 3];
-    let names = ["Alice", "Bob", "Carol", "Dave"];
-    let times = ints::<N>("time");
-    let (winner, last) = (times.argmin(), times.argmax());
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Encodable)]
+enum Runner {
+    Alice,
+    Bob,
+    Carol,
+    Dave,
+}
+use Runner::*;
 
-    let s = Solver::new();
-    constraints! { s;
-        for t in &times { t in 11..=14 }
-        distinct(&times),
-        times.at(&winner) == 11,
-        times[alice] < times[bob],
-        winner != carol,
-        last != dave,
-        times[carol] + 1 == times[dave],
-    }
+fn main() -> Result<(), Failure> {
+    // runner ≃ time
+    let time = Runner::all().equiv("time", &(11..=14).domain());
+
+    let mut s = Solver::new();
+    constraints!(s;
+        time.to[Alice] < time.to[Bob],
+        time.inv[11] != Carol,
+        time.inv[14] != Dave,
+        time.to[Carol] + 1 == time.to[Dave],
+    );
 
     let m = s.solve()?;
-    let times: [i64; N] = m.get(&times)?;
-    let winner: usize = m.get_as(&winner)?;
-    for (name, time) in names.iter().zip(times) {
-        println!("{name}: {time}s");
+    for (runner, t) in m.get(&time.to)? {
+        println!("{runner:?}: {t}s");
     }
-    println!("winner: {}", names[winner]);
+    println!("winner: {:?}", m.get(&time.inv[11])?);
     Ok(())
 }
