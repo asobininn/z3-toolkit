@@ -63,13 +63,36 @@ pub fn prop_block(content: Tokens) -> Result<Group> {
             out.extend(and_and());
         }
         let item = prep(item)?;
-        if single || is_paren(&item) {
+        let needs = !single || block_like_len(&item).is_some_and(|n| n < item.len());
+        if is_paren(&item) || !needs {
             out.extend(item);
         } else {
             out.extend([paren(item)]);
         }
     }
     Ok(Group::new(Delimiter::Brace, out))
+}
+
+/// 先頭のブロック式（`match`, `if` など）のトークン数。ブロック式で始まらなければ `None`
+fn block_like_len(tokens: &[TokenTree]) -> Option<usize> {
+    let is_brace =
+        |tt: &TokenTree| matches!(tt, TokenTree::Group(g) if g.delimiter() == Delimiter::Brace);
+    match tokens.first()? {
+        tt if is_brace(tt) => return Some(1),
+        TokenTree::Ident(id)
+            if ["match", "if", "loop", "while", "for", "unsafe"]
+                .contains(&id.to_string().as_str()) => {}
+        _ => return None,
+    }
+    let mut i = 0;
+    loop {
+        // 次の最上位の `{..}` まで。`else` が続けば、その先の `if ..{..}` か `{..}` も含める
+        i += tokens[i..].iter().position(is_brace)? + 1;
+        match tokens.get(i) {
+            Some(TokenTree::Ident(id)) if id == "else" => i += 1,
+            _ => return Some(i),
+        }
+    }
 }
 
 pub fn prep(tokens: Tokens) -> Result<Tokens> {
@@ -164,7 +187,8 @@ fn membership(mut tokens: Tokens) -> Result<Tokens> {
         let lhs = rewrite_expr(tokens[start..k].iter().cloned().collect())?;
         let rhs: TokenStream = tokens[k + 1..end].iter().cloned().collect();
         let span = tokens[k].span();
-        let expanded = done(quote_spanned!(span=> #KRATE::__private::__in(&(#lhs), (#rhs).__source())));
+        let expanded =
+            done(quote_spanned!(span=> #KRATE::__private::__in(&(#lhs), (#rhs).__source())));
         tokens.splice(start..end, expanded);
     }
 }
