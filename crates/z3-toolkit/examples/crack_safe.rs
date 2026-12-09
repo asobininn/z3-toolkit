@@ -7,31 +7,40 @@
 //!
 //! How many codes are still possible?
 
-use z3::Solver;
 use z3_toolkit::prelude::*;
 
-fn main() {
-    let digits = ints::<3>("digits");
-    let [hundreds, tens, ones] = &digits;
-    let code = dot([100, 10, 1], &digits);
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Encodable)]
+enum Witness {
+    Alice,
+    Bob,
+    Carol,
+}
+use Witness::*;
 
-    let alice = constraint!(hundreds % 2 == 0);
-    let bob = constraint!(tens > 5);
-    let carol = constraint!(ones == 7);
+fn main() -> Result<(), Failure> {
+    let [hundreds, tens, ones] = (0..=9).domain().distinct().fresh("hundreds, tens, ones");
+    let code = (100..=999).domain().fresh("code");
 
-    let s = Solver::new();
-    constraints! { s;
-        hundreds in 1..=9, tens in 0..=9, ones in 0..= 9,
-        distinct(&digits),
+    let mut s = Solver::new();
+    constraints!(s;
+        code == 100 * hundreds + 10 * tens + ones,
         code % 3 == 0,
-        exactly(1) { alice, bob, carol },
-    }
+        exists_one(w in Witness::all()) {
+            match w {
+                Alice => hundreds % 2 == 0,
+                Bob => tens > 5,
+                Carol => ones == 7,
+            }
+        },
+    );
 
     let mut codes: Vec<_> = s
         .solve_all()
+        .over(&code)
         .flatten()
         .map(|m| m.get(&code).unwrap())
         .collect();
     codes.sort();
     println!("{codes:?}");
+    Ok(())
 }

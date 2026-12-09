@@ -1,27 +1,25 @@
-use z3::Solver;
+//! Place 8 queens on a chessboard so that none attack each other.
+
 use z3_toolkit::prelude::*;
 
-fn main() {
-    let n = 8;
-    let q = ints_n("q", n);
+const N: i64 = 8;
 
-    let s = Solver::new();
-    constraints! { s;
-        for c in &q { c in 0..n },
-        distinct(q.iter()),
-        for i in 0..n {
-            for j in (i + 1)..n {
-                abs(q[i] - q[j]) != j - i
-            }
+fn main() -> Result<(), Failure> {
+    // The column of the queen in each row.
+    let col = (0..N).domain().fresh_map("col", &(0..N).domain());
+
+    let mut s = Solver::new();
+    constraints!(s;
+        all_different(row in 0..N) { col[row] },
+        forall([i, j] in 0..N, if i < j) {
+            col[j] - col[i] != j - i,
+            col[i] - col[j] != j - i,
         },
-    }
+    );
 
-    let m = s.solve().expect("sat");
-    let cols = m.get(&q).expect("every queen has a column");
-    for &c in &cols {
-        let line: String = (0..n)
-            .map(|x| if x as i64 == c { 'Q' } else { '.' })
-            .collect();
+    for (_, c) in s.solve()?.get(&col)? {
+        let line: String = (0..N).map(|x| if x == c { 'Q' } else { '.' }).collect();
         println!("{line}");
     }
+    Ok(())
 }
