@@ -255,7 +255,7 @@ impl __And<bool> for bool {
 impl __Or<bool> for bool {
     type Output = bool;
     fn __or(self, rhs: impl FnOnce() -> bool) -> Self::Output {
-        self && rhs()
+        self || rhs()
     }
 }
 
