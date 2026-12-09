@@ -338,6 +338,7 @@ fn label_under_symbolic_if() {
     use std::panic::{AssertUnwindSafe, catch_unwind};
 
     let x = (0..5).domain().fresh("x");
+    #[allow(clippy::type_complexity)]
     let cases: [(&str, Box<dyn Fn(&mut Solver)>, bool); 4] = [
         ("c → \"p\": p", Box::new(|s| constraints!(s; if x > 1 { "p": x >= 3 })), true),
         ("¬c → \"p\": p", Box::new(|s| constraints!(s; if x > 1 { x >= 3 } else { "p": x <= 1 })), true),
