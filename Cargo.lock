@@ -156,7 +156,7 @@ dependencies = [
 
 [[package]]
 name = "z3-toolkit"
-version = "0.4.0-dev"
+version = "0.4.0"
 dependencies = [
  "num-rational",
  "z3",
@@ -165,7 +165,7 @@ dependencies = [
 
 [[package]]
 name = "z3-toolkit-derive"
-version = "0.4.0-dev"
+version = "0.4.0"
 dependencies = [
  "proc-macro2",
  "quote",
