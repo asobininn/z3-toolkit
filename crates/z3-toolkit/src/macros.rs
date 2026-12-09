@@ -13,7 +13,8 @@
 ///         | match x { pat => expr, .. }          case split on x / x で場合分け
 ///         | for p in iter {items}                ⋀ over the host loop
 ///         | op(args.., p in D.., [if g]) {items} binding; heads may stack
-/// op    ::= forall | exists | exists_one | exactly | at_least | at_most | sum | ..
+/// op    ::= forall | exists | exists_one | exactly | at_least | at_most
+///         | sum | all_different | select
 /// ```
 ///
 /// ## Examples
