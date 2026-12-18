@@ -69,7 +69,8 @@ fn main() -> Result<(), Failure> {
     constraints!(s;
         forall(p in people)
         exists(q in people)
-        { beats(hand[p], hand[q]) }
+        { beats(hand[p], hand[q]) },
+        beats(hand[Bob], hand[Alice])
     );
 
     println!("{:?}", s.solve()?.get(&hand)?);
@@ -92,7 +93,7 @@ fn main() -> Result<(), Failure> {
 | [order_tasks](https://github.com/asobininn/z3-toolkit/blob/main/crates/z3-toolkit/examples/order_tasks.rs) | Every task order that respects a dependency graph | a graph, dependent generators |
 | [race](https://github.com/asobininn/z3-toolkit/blob/main/crates/z3-toolkit/examples/race.rs) | The winner of a race, from clues about the first and the last | `equiv` and its inverse |
 | [timetable](https://github.com/asobininn/z3-toolkit/blob/main/crates/z3-toolkit/examples/timetable.rs) | The conflicting timetable rules, from the unsat core | labels, unsat core |
-| [watchtower](https://github.com/asobininn/z3-toolkit/blob/main/crates/z3-toolkit/examples/watchtower.rs) | The fewest towers to watch over a round island | a user-defined `Domain` and `Finite` |
+| [watchtowers](https://github.com/asobininn/z3-toolkit/blob/main/crates/z3-toolkit/examples/watchtowers.rs) | The fewest towers to watch over a round island | a user-defined `Domain` and `Finite` |
 | [zebra](https://github.com/asobininn/z3-toolkit/blob/main/crates/z3-toolkit/examples/zebra.rs) | The zebra puzzle with five bijections, each clue labeled by number | several `equiv`s, composition `>>` |
 
 Run one with `cargo run -p z3-toolkit --example <name>`.
