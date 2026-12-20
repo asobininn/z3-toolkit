@@ -12,8 +12,7 @@ fn main() -> Result<(), Failure> {
     constraints!(s;
         all_different(row in 0..N) { col[row] },
         forall([i, j] in 0..N, if i < j) {
-            col[j] - col[i] != j - i,
-            col[i] - col[j] != j - i,
+            (col[j] - col[i]).abs() != j - i,
         },
     );
 
