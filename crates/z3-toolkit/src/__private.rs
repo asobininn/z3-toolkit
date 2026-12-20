@@ -233,6 +233,45 @@ impl<T: Shape + Ord> __Eq<Set<T>> for Set<T> {
     }
 }
 
+// Symbolic × Symbolic is not here:
+// the `PartialEq` blanket impl may overlap it (std may add `PartialEq`
+// for arrays and tuples)
+impl<T: Sort + PartialEq, const N: usize> __Eq<[T; N]> for [Term<T>; N] {
+    type Output = Prop;
+    fn __eq(&self, rhs: &[T; N]) -> Prop {
+        self.sym_eq(&rhs.lit())
+    }
+}
+impl<T: Sort + PartialEq, const N: usize> __Eq<[Term<T>; N]> for [T; N] {
+    type Output = Prop;
+    fn __eq(&self, rhs: &[Term<T>; N]) -> Prop {
+        self.lit().sym_eq(rhs)
+    }
+}
+macro_rules! shape_eq {
+    ([$($T:ident),+], $sym:ty, $host:ty) => {
+        impl<$($T: Sort + PartialEq),+> __Eq<$host> for $sym {
+            type Output = Prop;
+            fn __eq(&self, rhs: &$host) -> Prop {
+                self.sym_eq(&rhs.lit())
+            }
+        }
+        impl<$($T: Sort + PartialEq),+> __Eq<$sym> for $host {
+            type Output = Prop;
+            fn __eq(&self, rhs: &$sym) -> Prop {
+                self.lit().sym_eq(rhs)
+            }
+        }
+    };
+}
+shape_eq!([A, B], (Term<A>, Term<B>), (A, B));
+shape_eq!([A, B, C], (Term<A>, Term<B>, Term<C>), (A, B, C));
+shape_eq!(
+    [A, B, C, D],
+    (Term<A>, Term<B>, Term<C>, Term<D>),
+    (A, B, C, D)
+);
+
 // ========================================
 
 // short-circuits on host `bool`s (the right side is a closure).

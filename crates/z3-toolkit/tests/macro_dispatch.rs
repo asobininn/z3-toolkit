@@ -119,6 +119,23 @@ fn compare() {
             prop!(((x > 0) == (0 < x)) == true),
         ),
         ("Map × Map, Set × Set: =", prop!(f == f && s == s)),
+        // shape_eq!：[Term<T>; N]
+        (
+            "[Term<T>; N] × [T; N], [T; N] × [Term<T>; N]: =, ≠",
+            prop!({ x == 1, r == half } implies {
+                [x, x] == [1, 1], [1, 1] == [x, x], [x, x] != [1, 2],
+            }),
+        ),
+        (
+            "(Term, ..) × (T, ..) と逆: 2〜4つ組の =, ≠",
+            prop!({ x == 1, p == true, h == Hand::Rock, r == half } implies {
+                (x, p) == (1, true), (1, true) == (x, p),
+                (x, p, h) == (1, true, Hand::Rock), (1, true, Hand::Rock) == (x, p, h),
+                (x, p, h, r) == (1, true, Hand::Rock, half),
+                (1, true, Hand::Rock, half) == (x, p, h, r),
+                (x, p) != (1, false),
+            }),
+        ),
     ]);
 }
 
@@ -318,6 +335,28 @@ fn index() {
     let table: HashMap<i64, i64> = HashMap::from([(1, 10)]);
     let f = Map::from_fn(0..3, |&n| Term::lit(n * 10));
     let xs = (0..=9).domain().fresh_n("idx.xs", 3);
+    let b = Bool.domain().fresh("idx.b");
+    let h = Hand::all().fresh("idx.h");
+    let g = Map::from_fn((0..3).domain().power::<2>(), |&[i, j]| {
+        Term::lit(i * 10 + j)
+    });
+    let hands = [Hand::Rock, Hand::Scissors, Hand::Paper];
+    let keys3: Vec<(i64, bool, Hand)> = (0..3)
+        .flat_map(|i| {
+            [false, true]
+                .into_iter()
+                .flat_map(move |c| hands.map(|e| (i, c, e)))
+        })
+        .collect();
+    let keys4: Vec<(i64, bool, Hand, i64)> = keys3
+        .iter()
+        .flat_map(|&(i, c, e)| (0..3).map(move |j| (i, c, e, j)))
+        .collect();
+    let g2 = Map::from_fn((0..3).domain().product(Bool), |&(i, c)| {
+        Term::lit(i * 2 + c as i64)
+    });
+    let g3 = Map::from_fn(keys3, |&(i, _, _)| Term::lit(i));
+    let g4 = Map::from_fn(keys4, |&(i, _, _, j)| Term::lit(i + j));
     check(vec![
         (
             "T: Index<I>（Vec, 配列, HashMap, Map のホスト側の添字）",
@@ -332,6 +371,15 @@ fn index() {
                     && arr[k] == (k + 1) * 10
                     && xs[k] >= 0
                     && xs[k] <= 9
+            ),
+        ),
+        (
+            "Map × [Term<K>; N], Map × 2〜4つ組の Term（tuple_idx!）",
+            prop!(
+                g[[k, k]] == k * 11
+                    && g2[(k, b)] == k * 2 + (if b { 1 } else { 0 })
+                    && g3[(k, b, h)] == k
+                    && g4[(k, b, h, k)] == k + k
             ),
         ),
     ]);
