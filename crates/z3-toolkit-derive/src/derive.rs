@@ -1,8 +1,6 @@
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
-use syn::{
-    Data, DeriveInput, Error, Expr, Fields, Ident, LitStr, Path, Result, Type, parse_quote,
-};
+use syn::{Data, DeriveInput, Error, Expr, Fields, Ident, LitStr, Path, Result, Type, parse_quote};
 
 pub fn encodable(input: DeriveInput) -> Result<TokenStream> {
     if !input.generics.params.is_empty() {
@@ -29,24 +27,29 @@ pub fn encodable(input: DeriveInput) -> Result<TokenStream> {
             &krate,
         ),
         Data::Enum(data) => {
-            let variants: Vec<Variant> = data.variants.iter().map(|v| {
-                let ident = &v.ident;
-                Variant {
-                    path: quote!(Self::#ident),
-                    fields: &v.fields
-                }
-            }).collect();
+            let variants: Vec<Variant> = data
+                .variants
+                .iter()
+                .map(|v| {
+                    let ident = &v.ident;
+                    Variant {
+                        path: quote!(Self::#ident),
+                        fields: &v.fields,
+                    }
+                })
+                .collect();
             if variants.is_empty() {
                 return Err(Error::new_spanned(
                     name,
-                    "Can't use `derive(Encodable)` on an enum with no elements"));
+                    "Can't use `derive(Encodable)` on an enum with no elements",
+                ));
             }
             product(&variants, &krate)
         }
         Data::Union(_) => {
             return Err(Error::new_spanned(
                 name,
-                "Can't use `derive(Encodable)` on `union`"
+                "Can't use `derive(Encodable)` on `union`",
             ));
         }
     };

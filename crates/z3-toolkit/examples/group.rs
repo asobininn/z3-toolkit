@@ -20,7 +20,7 @@ fn non_commutative(n: i64) -> Result<Option<Vec<Vec<i64>>>, Failure> {
         // associativity
         forall(a in g)
         forall(b in g)
-        forall(c in g) 
+        forall(c in g)
         { op[op[a][b]][c] == op[a][op[b][c]] },
         // identity
         exists(e in g) {
@@ -28,9 +28,9 @@ fn non_commutative(n: i64) -> Result<Option<Vec<Vec<i64>>>, Failure> {
             forall(a in g)
             exists(b in g) { op[a][b] == e },
         },
-        // non-commutative 
+        // non-commutative
         exists(a in g)
-        exists(b in g) 
+        exists(b in g)
         { op[a][b] != op[b][a] },
     );
 
