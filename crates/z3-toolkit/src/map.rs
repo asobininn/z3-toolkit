@@ -7,7 +7,7 @@ use std::{
 
 use z3::ast::Dynamic;
 
-use crate::{Finite, IntoDomain, IntoSym, Prop, Shape, Sort, Symbolic, Term, TermError};
+use crate::{Finite, IntoDomain, IntoSym, Prop, Shape, Sym, Symbolic, TermError};
 
 /// f: K → V, a finite table
 ///
@@ -142,7 +142,7 @@ impl<K: Shape + Ord, V: Symbolic> Index<K> for Map<K, V> {
     }
 }
 
-impl<K: Sort + Ord, V: Symbolic> Map<K, V> {
+impl<K: Shape + Ord, V: Symbolic> Map<K, V> {
     /// f(t) = ite(t = ↑k₁, v₁, ite(t = ↑k₂, v₂, ... vₙ))
     ///
     /// Lookup by a symbolic key, assuming t ∈ dom(f); otherwise the result is vₙ.
@@ -159,11 +159,11 @@ impl<K: Sort + Ord, V: Symbolic> Map<K, V> {
     ///
     /// ## Panics
     /// If dom(f) = ∅.
-    pub fn at(&self, key: &Term<K>) -> V {
+    pub fn at(&self, key: &Sym<K>) -> V {
         let mut entries = self.iter().rev();
         let (_, last) = entries.next().expect("Can't draw a blank table");
         entries.fold(last.clone(), |acc, (k, v)| {
-            let cond = key.eq(Term::lit(k.clone()));
+            let cond = key.sym_eq(&k.lit());
             V::ite(cond.ast(), v, &acc)
         })
     }
@@ -213,7 +213,7 @@ impl<K: Shape + Ord, V: Symbolic> Symbolic for Map<K, V> {
 /// let g = Map::from_fn(2..=3, |&k| Term::lit(k * 10));
 /// assert!(equiv(&(f >> g)[1], &Term::lit(20)).holds());
 /// ```
-impl<A: Sort + Ord, B: Sort + Ord, C: Symbolic> Shr<Map<B, C>> for Map<A, Term<B>> {
+impl<A: Shape + Ord, B: Shape + Ord, C: Symbolic> Shr<Map<B, C>> for Map<A, Sym<B>> {
     type Output = Map<A, C>;
     fn shr(self, g: Map<B, C>) -> Self::Output {
         self.map_vals(|_, b| g.at(b))
@@ -221,10 +221,10 @@ impl<A: Sort + Ord, B: Sort + Ord, C: Symbolic> Shr<Map<B, C>> for Map<A, Term<B
 }
 
 /// `g << f` = g ∘ f
-impl<A: Sort + Ord, B: Sort + Ord, C: Symbolic> Shl<Map<A, Term<B>>> for Map<B, C> {
+impl<A: Shape + Ord, B: Shape + Ord, C: Symbolic> Shl<Map<A, Sym<B>>> for Map<B, C> {
     type Output = Map<A, C>;
     #[allow(clippy::suspicious_arithmetic_impl)]
-    fn shl(self, f: Map<A, Term<B>>) -> Self::Output {
+    fn shl(self, f: Map<A, Sym<B>>) -> Self::Output {
         f >> self
     }
 }
@@ -241,12 +241,12 @@ impl<A: Sort + Ord, B: Sort + Ord, C: Symbolic> Shl<Map<A, Term<B>>> for Map<B, 
 /// let e = [1, 2].domain().equiv("e", &[10, 20].domain());
 /// assert!(valid(&e.to[1].eq(20), &e.inv[20].eq(1)).holds());
 /// ```
-pub struct Equiv<A: Sort, B: Sort> {
-    pub to: Map<A, Term<B>>,
-    pub inv: Map<B, Term<A>>,
+pub struct Equiv<A: Shape, B: Shape> {
+    pub to: Map<A, Sym<B>>,
+    pub inv: Map<B, Sym<A>>,
 }
 
-impl<A: Sort, B: Sort> Clone for Equiv<A, B> {
+impl<A: Shape, B: Shape> Clone for Equiv<A, B> {
     fn clone(&self) -> Self {
         Self {
             to: self.to.clone(),
@@ -254,7 +254,7 @@ impl<A: Sort, B: Sort> Clone for Equiv<A, B> {
         }
     }
 }
-impl<A: Sort, B: Sort> Equiv<A, B> {
+impl<A: Shape, B: Shape> Equiv<A, B> {
     /// symm(e) = e⁻¹
     pub fn symm(&self) -> Equiv<B, A> {
         Equiv {

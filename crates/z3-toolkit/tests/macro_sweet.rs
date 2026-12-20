@@ -340,14 +340,54 @@ fn label_under_symbolic_if() {
     let x = (0..5).domain().fresh("x");
     #[allow(clippy::type_complexity)]
     let cases: [(&str, Box<dyn Fn(&mut Solver)>, bool); 4] = [
-        ("c → \"p\": p", Box::new(|s| constraints!(s; if x > 1 { "p": x >= 3 })), true),
-        ("¬c → \"p\": p", Box::new(|s| constraints!(s; if x > 1 { x >= 3 } else { "p": x <= 1 })), true),
-        ("c → p", Box::new(|s| constraints!(s; if x > 1 { x >= 3 })), false),
-        ("host-side if", Box::new(|s| constraints!(s; if 1 < 2 { "p": x >= 3 })), false),
+        (
+            "c → \"p\": p",
+            Box::new(|s| constraints!(s; if x > 1 { "p": x >= 3 })),
+            true,
+        ),
+        (
+            "¬c → \"p\": p",
+            Box::new(|s| constraints!(s; if x > 1 { x >= 3 } else { "p": x <= 1 })),
+            true,
+        ),
+        (
+            "c → p",
+            Box::new(|s| constraints!(s; if x > 1 { x >= 3 })),
+            false,
+        ),
+        (
+            "host-side if",
+            Box::new(|s| constraints!(s; if 1 < 2 { "p": x >= 3 })),
+            false,
+        ),
     ];
     for (name, add, panics) in cases {
         let mut s = Solver::new();
         let result = catch_unwind(AssertUnwindSafe(|| add(&mut s)));
         assert_eq!(result.is_err(), panics, "{name}");
+    }
+}
+
+#[test]
+fn index_by_symbolic_shape() {
+    let f2 = Map::from_fn((0..2).domain().power::<2>(), |&[p, q]| {
+        Term::lit(p * 10 + q)
+    });
+    let [r, c] = (0..2).domain().power::<2>().fresh("r c");
+    let keys = [(0, 0, 1, 1), (1, 0, 1, 0)];
+    let f4 = Map::from_fn(keys, |&(p, q, r, t)| Term::lit(p + q + r + t));
+    let (p, q, x, t) = keys.domain().fresh("p q x t");
+    let rows = [
+        (
+            "f[[r, c]]",
+            valid(&prop!(r == 1, c == 0), &prop!(f2[[r, c]] == 10)),
+        ),
+        (
+            "f[(p, q, x, t)]",
+            valid(&prop!(p == 1), &prop!(f4[(p, q, x, t)] == 2)),
+        ),
+    ];
+    for (name, check) in rows {
+        assert!(check.holds(), "{name}");
     }
 }

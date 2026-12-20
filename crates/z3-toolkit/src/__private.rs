@@ -489,12 +489,34 @@ where
         self[i.clone()].clone()
     }
 }
+// Per shape: `__Idx<Sym<K>>` overlaps the `Index` blanket impl (E0119).
+// 形ごとに書く：`__Idx<Sym<K>>` は `Index` のブランケット実装と重なる（E0119）。
 impl<K: Sort + Ord, V: Symbolic> __Idx<Term<K>> for Map<K, V> {
     type Output = V;
     fn __idx(&self, i: &Term<K>) -> Self::Output {
         self.at(i)
     }
 }
+impl<K: Sort + Ord, V: Symbolic, const N: usize> __Idx<[Term<K>; N]> for Map<[K; N], V> {
+    type Output = V;
+    fn __idx(&self, i: &[Term<K>; N]) -> Self::Output {
+        self.at(i)
+    }
+}
+macro_rules! tuple_idx {
+    ($($K:ident),+) => {
+        impl<$($K: Sort + Ord,)+ V: Symbolic> __Idx<($(Term<$K>,)+)> for Map<($($K,)+), V> {
+            type Output = V;
+            fn __idx(&self, i: &($(Term<$K>,)+)) -> Self::Output {
+                self.at(i)
+            }
+        }
+    };
+}
+tuple_idx!(A, B);
+tuple_idx!(A, B, C);
+tuple_idx!(A, B, C, D);
+
 impl<S: IntoSym + Clone> __Idx<Term<i64>> for [S] {
     type Output = S::Out;
     fn __idx(&self, i: &Term<i64>) -> S::Out {

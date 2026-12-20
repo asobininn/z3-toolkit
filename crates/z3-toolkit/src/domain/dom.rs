@@ -4,7 +4,7 @@ use std::{
 };
 
 use crate::{
-    Equiv, Map, Prop, Set, Shape, Sort, Sym, Term,
+    Equiv, Map, Prop, Set, Shape, Sym, Symbolic, Term,
     domain::{
         Distinct, Domain, Elems, Finite, Increasing, IntoDomain, OffDiag, Power, Product,
         auto_names, single_name, split_names,
@@ -352,7 +352,7 @@ impl<D: Finite + Clone> Dom<D> {
     }
 }
 
-impl<A: Sort + Ord, D: Finite<Elem = A>> Dom<D> {
+impl<A: Shape + Ord, D: Finite<Elem = A>> Dom<D> {
     /// to: D ≃ E, to(k) = u ⇔ inv(u) = k
     ///
     /// A fresh bijection; `to` and `inv` are total, so they are mutually inverse.
@@ -368,7 +368,7 @@ impl<A: Sort + Ord, D: Finite<Elem = A>> Dom<D> {
     ///
     /// ## Panics
     /// If ∣D∣ ≠ ∣E∣.
-    pub fn equiv<B: Sort + Ord, E: Finite<Elem = B>>(
+    pub fn equiv<B: Shape + Ord, E: Finite<Elem = B>>(
         &self,
         name: &str,
         other: &Dom<E>,
@@ -381,22 +381,19 @@ impl<A: Sort + Ord, D: Finite<Elem = A>> Dom<D> {
             others.len(),
             "The number of elements on either side of the bijection `{name}` is different"
         );
-        let to: Vec<Term<B>> = keys
+        let to: Vec<Sym<B>> = keys
             .iter()
-            .map(|k| Term::from_ast(B::new_const(&format!("{name}[{k:?}]"))))
+            .map(|k| new_sym::<B>(&format!("{name}[{k:?}]")))
             .collect();
-        let inv: Vec<Term<A>> = others
+        let inv: Vec<Sym<A>> = others
             .iter()
-            .map(|u| Term::from_ast(A::new_const(&format!("{name}.inv[{u:?}]"))))
+            .map(|u| new_sym::<A>(&format!("{name}.inv[{u:?}]")))
             .collect();
         // channeling: to[k] == u ⇔ inv[u] == k
         let mut channel = Vec::new();
         for (k, to_k) in keys.iter().zip(&to) {
             for (u, inv_u) in others.iter().zip(&inv) {
-                channel.push(
-                    to_k.eq(Term::lit(u.clone()))
-                        .iff(inv_u.eq(Term::lit(k.clone()))),
-                );
+                channel.push(to_k.sym_eq(&u.lit()).iff(inv_u.sym_eq(&k.lit())));
             }
         }
         let channel = Prop::all(channel);
@@ -414,6 +411,17 @@ impl<A: Sort + Ord, D: Finite<Elem = A>> Dom<D> {
             inv: Map::from_parts(others, inv),
         }
     }
+}
+
+/// name(x) = base (arity = 1), name(xᵢ) = base.i (arity > 1)
+///
+/// Fresh constants, one name per atom.
+fn new_sym<T: Shape>(base: &str) -> Sym<T> {
+    if T::arity() == 1 {
+        return T::new_sym(&[base]);
+    }
+    let names: Vec<String> = (0..T::arity()).map(|i| format!("{base}.{i}")).collect();
+    T::new_sym(&names.iter().map(String::as_str).collect::<Vec<_>>())
 }
 
 /// Set operations
