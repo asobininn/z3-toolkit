@@ -470,6 +470,28 @@ fn set() {
             )),
             true,
         ),
+        ("¬¬S = S", equiv(&!!s.clone(), &s), true),
+        (
+            "S ∩ ¬S = ∅",
+            valid(&top, &(s.clone() & !s.clone()).is_empty()),
+            true,
+        ),
+        (
+            "¬(S ∪ T) = ¬S ∩ ¬T",
+            equiv(&!(s.clone() | t.clone()), &(!s.clone() & !t.clone())),
+            true,
+        ),
+        (
+            "S \\ T = S ∩ ¬T",
+            equiv(&(s.clone() - t.clone()), &(s.clone() & !t.clone())),
+            true,
+        ),
+        (
+            "∣¬S∣ = ∣U∣ − ∣S∣",
+            valid(&top, &(!s.clone()).len().eq(4 - s.len())),
+            true,
+        ),
+        ("¬S = S", equiv(&!s.clone(), &s), false),
         ("S ⊆ T", valid(&top, &s.is_subset(&t)), false),
     ]);
 }

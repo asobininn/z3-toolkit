@@ -115,6 +115,7 @@ fn prop_identities() {
     let [p, q] = Bool.domain().power::<2>().fresh("p q");
     let h = Hand::all().fresh("h");
     let m = Hand::all().fresh_map("m", &(0..=2).domain());
+    let st = (0..3).domain().fresh_set("st");
     let cases: Vec<(&str, Prop)> = vec![
         ("first", prop!((x + x).eq(x * 2))),
         ("x = x", prop!(x == x)),
@@ -131,6 +132,10 @@ fn prop_identities() {
         ("x > 5 ∨ x ≤ 5", prop!(x > 5 || x <= 5)),
         ("¬(p ∧ q) ⇔ ¬p ∧ ¬q", prop!(!(p && q) == (!p || !q))),
         ("⊤ ∧ p", prop!(true || x > 5)),
+        (
+            "¬¬S = S, ∣S ∪ ¬S∣ = ∣U∣",
+            prop!(!!st == st && (st | !st).len() == 3),
+        ),
         ("p ∧ ⊤ ⟺ p", prop!((x > 5 && true) == (x > 5))),
         ("1 < 2 ∧ 2 < 3", prop!(1 < 2 && 2 < 3)),
         (
