@@ -1,4 +1,4 @@
-use z3_toolkit::{Sort, prelude::*};
+use z3_toolkit::{Shape, Sort, prelude::*};
 
 type Row<T> = (&'static str, fn(&Term<T>, &Term<T>, T, T) -> Option<Prop>);
 
@@ -470,6 +470,28 @@ fn set() {
             )),
             true,
         ),
+        ("¬¬S = S", equiv(&!!s.clone(), &s), true),
+        (
+            "S ∩ ¬S = ∅",
+            valid(&top, &(s.clone() & !s.clone()).is_empty()),
+            true,
+        ),
+        (
+            "¬(S ∪ T) = ¬S ∩ ¬T",
+            equiv(&!(s.clone() | t.clone()), &(!s.clone() & !t.clone())),
+            true,
+        ),
+        (
+            "S \\ T = S ∩ ¬T",
+            equiv(&(s.clone() - t.clone()), &(s.clone() & !t.clone())),
+            true,
+        ),
+        (
+            "∣¬S∣ = ∣U∣ − ∣S∣",
+            valid(&top, &(!s.clone()).len().eq(4 - s.len())),
+            true,
+        ),
+        ("¬S = S", equiv(&!s.clone(), &s), false),
         ("S ⊆ T", valid(&top, &s.is_subset(&t)), false),
     ]);
 }
@@ -572,4 +594,53 @@ fn listing() {
 #[should_panic(expected = "is not surjective")]
 fn non_surjective_has_no_all() {
     let _ = Even::all();
+}
+
+#[test]
+fn bijection_of_shapes() {
+    let top = Prop::from(true);
+    // [i, j] ≃ 1..=4 (array keys, array values in inv)
+    let e = (0..2)
+        .domain()
+        .power::<2>()
+        .equiv("cell", &(1..=4).domain());
+    // (p, q, r, t) ≃ 0..3 (4-tuple)
+    let keys = [(0, 0, 0, 1), (0, 1, 0, 0), (1, 1, 1, 1)];
+    let e4 = keys.domain().equiv("e4", &(0..3).domain());
+    assert_rows(vec![
+        (
+            "inv(to(k)) = k",
+            valid(
+                &top,
+                &Prop::all(e.to.iter().map(|(k, u)| e.inv.at(u).sym_eq(&k.lit()))),
+            ),
+            true,
+        ),
+        (
+            "to(inv(u)) = u",
+            valid(
+                &top,
+                &Prop::all(e.inv.iter().map(|(u, k)| e.to.at(k).eq(*u))),
+            ),
+            true,
+        ),
+        (
+            "inv >> to = id",
+            equiv(
+                &(e.inv.clone() >> e.to.clone()),
+                &Map::from_fn(1..=4, |&u| Term::lit(u)),
+            ),
+            true,
+        ),
+        (
+            "inv(to(k)) = k, 4-tuple",
+            valid(
+                &top,
+                &Prop::all(e4.to.iter().map(|(k, u)| e4.inv.at(u).sym_eq(&k.lit()))),
+            ),
+            true,
+        ),
+    ]);
+    let s = Solver::new();
+    assert_eq!(s.solve_all().over(&e.to).count(), 24); // 4!
 }

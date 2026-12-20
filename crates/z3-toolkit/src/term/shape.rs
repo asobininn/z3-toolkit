@@ -152,3 +152,4 @@ macro_rules! tuple_shape {
 }
 tuple_shape!(A 0, B 1);
 tuple_shape!(A 0, B 1, C 2);
+tuple_shape!(A 0, B 1, C 2, D 3);

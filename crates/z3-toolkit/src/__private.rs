@@ -233,6 +233,45 @@ impl<T: Shape + Ord> __Eq<Set<T>> for Set<T> {
     }
 }
 
+// Symbolic × Symbolic is not here:
+// the `PartialEq` blanket impl may overlap it (std may add `PartialEq`
+// for arrays and tuples)
+impl<T: Sort + PartialEq, const N: usize> __Eq<[T; N]> for [Term<T>; N] {
+    type Output = Prop;
+    fn __eq(&self, rhs: &[T; N]) -> Prop {
+        self.sym_eq(&rhs.lit())
+    }
+}
+impl<T: Sort + PartialEq, const N: usize> __Eq<[Term<T>; N]> for [T; N] {
+    type Output = Prop;
+    fn __eq(&self, rhs: &[Term<T>; N]) -> Prop {
+        self.lit().sym_eq(rhs)
+    }
+}
+macro_rules! shape_eq {
+    ([$($T:ident),+], $sym:ty, $host:ty) => {
+        impl<$($T: Sort + PartialEq),+> __Eq<$host> for $sym {
+            type Output = Prop;
+            fn __eq(&self, rhs: &$host) -> Prop {
+                self.sym_eq(&rhs.lit())
+            }
+        }
+        impl<$($T: Sort + PartialEq),+> __Eq<$sym> for $host {
+            type Output = Prop;
+            fn __eq(&self, rhs: &$sym) -> Prop {
+                self.lit().sym_eq(rhs)
+            }
+        }
+    };
+}
+shape_eq!([A, B], (Term<A>, Term<B>), (A, B));
+shape_eq!([A, B, C], (Term<A>, Term<B>, Term<C>), (A, B, C));
+shape_eq!(
+    [A, B, C, D],
+    (Term<A>, Term<B>, Term<C>, Term<D>),
+    (A, B, C, D)
+);
+
 // ========================================
 
 // short-circuits on host `bool`s (the right side is a closure).
@@ -489,12 +528,34 @@ where
         self[i.clone()].clone()
     }
 }
+// Per shape: `__Idx<Sym<K>>` overlaps the `Index` blanket impl (E0119).
+// 形ごとに書く：`__Idx<Sym<K>>` は `Index` のブランケット実装と重なる（E0119）。
 impl<K: Sort + Ord, V: Symbolic> __Idx<Term<K>> for Map<K, V> {
     type Output = V;
     fn __idx(&self, i: &Term<K>) -> Self::Output {
         self.at(i)
     }
 }
+impl<K: Sort + Ord, V: Symbolic, const N: usize> __Idx<[Term<K>; N]> for Map<[K; N], V> {
+    type Output = V;
+    fn __idx(&self, i: &[Term<K>; N]) -> Self::Output {
+        self.at(i)
+    }
+}
+macro_rules! tuple_idx {
+    ($($K:ident),+) => {
+        impl<$($K: Sort + Ord,)+ V: Symbolic> __Idx<($(Term<$K>,)+)> for Map<($($K,)+), V> {
+            type Output = V;
+            fn __idx(&self, i: &($(Term<$K>,)+)) -> Self::Output {
+                self.at(i)
+            }
+        }
+    };
+}
+tuple_idx!(A, B);
+tuple_idx!(A, B, C);
+tuple_idx!(A, B, C, D);
+
 impl<S: IntoSym + Clone> __Idx<Term<i64>> for [S] {
     type Output = S::Out;
     fn __idx(&self, i: &Term<i64>) -> S::Out {

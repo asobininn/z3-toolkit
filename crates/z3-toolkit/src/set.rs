@@ -1,7 +1,7 @@
 use std::{
     collections::BTreeSet,
     fmt::Debug,
-    ops::{BitAnd, BitOr, BitXor, Sub},
+    ops::{BitAnd, BitOr, BitXor, Not, Sub},
 };
 
 use z3::ast::{Bool, Dynamic};
@@ -132,6 +132,27 @@ set_op!(Sub, sub, |lhs, rhs| Bool::and(&[
     Bool::not(rhs)
 ]));
 set_op!(BitXor, bitxor, |lhs, rhs| lhs.xor(rhs));
+
+/// The complement within the universe U the set was made from, not the whole type.
+///
+/// 作った元の全体集合 U の中での補集合。型全体ではない。
+///
+/// ## Examples
+/// ```
+/// # use z3_toolkit::prelude::*;
+/// let s = (1..=3).domain().fresh_set("s");
+/// assert!(equiv(&(s.clone() | !s).len(), &Term::lit(3)).holds()); // S ∪ ¬S = U
+/// ```
+impl<T: Shape + Ord> Not for Set<T> {
+    type Output = Set<T>;
+    fn not(self) -> Self::Output {
+        Set {
+            map: self
+                .map
+                .map_vals(|_, hit| Term::from_ast(Bool::not(hit.ast()))),
+        }
+    }
+}
 
 impl<T: Shape + Ord, R: IntoDomain> BitAnd<R> for Set<T>
 where
